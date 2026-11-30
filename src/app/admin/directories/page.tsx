@@ -86,7 +86,7 @@ export default async function DirectoriesHubPage() {
         </div>
 
         {/* Top action tiles */}
-        <div className="grid sm:grid-cols-3 gap-3">
+        <div className="grid sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <ActionTile
             href="/admin/directories/onboarding"
             icon={Sparkles}
@@ -100,6 +100,13 @@ export default async function DirectoriesHubPage() {
             title="Bulk CSV Import"
             count={null}
             hint="Insert or merge listings from CSV. Editable column mapping + advertiser backfill."
+          />
+          <ActionTile
+            href="/admin/education-guide"
+            icon={BookOpen}
+            title="Education Guide"
+            count={null}
+            hint="School update links, review, and the InData export. Not in the public navigation yet."
           />
           <ActionTile
             href="/admin/advertisers"
