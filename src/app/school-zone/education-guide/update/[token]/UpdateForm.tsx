@@ -1,8 +1,10 @@
 'use client'
 
 import { useState } from 'react'
-import { EDUCATION_CATEGORY_ORDER, PHOTO_MAX_COUNT } from '@/lib/education-guide/constants'
+import { EDUCATION_CATEGORY_ORDER, PHOTO_MAX_COUNT, type EducationTier } from '@/lib/education-guide/constants'
+import type { SalesPitch } from '@/lib/education-guide/materials'
 import type { EducationContent, OpenHouse, PrivateContact } from '@/lib/education-guide/model'
+import { CurrentMaterials, SalesPitchLayer, type MaterialChoice } from './PitchAndMaterials'
 
 interface Props {
   token: string
@@ -10,16 +12,27 @@ interface Props {
   contactEmail: string | null
   initial: EducationContent
   admissions: PrivateContact
+  tier: EducationTier
+  pitch: SalesPitch
+  ad: { name: string; mime: string } | null
+  advertorialFile: { name: string; mime: string } | null
+  advertorialUrl: string | null
 }
 
 const inputCls = 'mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground'
 const labelCls = 'block text-sm font-medium text-foreground'
 
-export function UpdateForm({ token, brandName, contactEmail, initial, admissions }: Props) {
+const approveAsIs: MaterialChoice = { decision: 'approve', note: '', replacementPath: null, replacementName: null }
+
+export function UpdateForm({ token, brandName, contactEmail, initial, admissions, tier, pitch, ad, advertorialFile, advertorialUrl }: Props) {
   const [content, setContent] = useState<EducationContent>(initial)
   const [privateContact, setPrivateContact] = useState<PrivateContact>(admissions)
   const [submittedByName, setSubmittedByName] = useState('')
   const [submittedByEmail, setSubmittedByEmail] = useState('')
+  const [interested, setInterested] = useState(false)
+  const [preferredContact, setPreferredContact] = useState('')
+  const [adChoice, setAdChoice] = useState<MaterialChoice>(approveAsIs)
+  const [advertorialChoice, setAdvertorialChoice] = useState<MaterialChoice>(approveAsIs)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState(false)
@@ -68,6 +81,11 @@ export function UpdateForm({ token, brandName, contactEmail, initial, admissions
           admissions: privateContact,
           submittedByName,
           submittedByEmail,
+          materials: {
+            ad: ad ? adChoice : null,
+            advertorial: (advertorialFile || advertorialUrl) ? advertorialChoice : null,
+          },
+          interest: interested ? { interested: true, preferredContact: preferredContact || null } : null,
         }),
       })
       const data = await res.json().catch(() => ({}))
@@ -105,6 +123,40 @@ export function UpdateForm({ token, brandName, contactEmail, initial, admissions
           Nothing you send is published until {brandName} reviews it.
         </p>
       </header>
+
+      <SalesPitchLayer
+        token={token}
+        pitch={pitch}
+        advertiser={tier !== 'basic'}
+        interested={interested}
+        contact={preferredContact}
+        onInterested={setInterested}
+        onContact={setPreferredContact}
+      />
+
+      <CurrentMaterials
+        token={token}
+        ad={ad}
+        advertorialFile={advertorialFile}
+        advertorialUrl={advertorialUrl}
+        adChoice={adChoice}
+        advertorialChoice={advertorialChoice}
+        onAd={setAdChoice}
+        onAdvertorial={setAdvertorialChoice}
+        onUpload={async (kind, file) => {
+          const body = new FormData()
+          body.set('token', token)
+          body.set('kind', kind)
+          body.set('file', file)
+          const res = await fetch('/api/education-guide/upload', { method: 'POST', body })
+          const data = await res.json().catch(() => ({}))
+          if (!res.ok) {
+            setError(typeof data.error === 'string' ? data.error : 'The file could not be uploaded.')
+            return null
+          }
+          return { path: data.path as string, name: data.name as string }
+        }}
+      />
 
       <fieldset className="space-y-4 rounded-2xl border border-border bg-card p-5">
         <legend className="px-1 text-base font-semibold">The school</legend>

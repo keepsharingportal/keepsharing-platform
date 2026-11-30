@@ -3,8 +3,10 @@ import { notFound } from 'next/navigation'
 import { requireAdmin } from '@/lib/admin/auth'
 import { publicUrl } from '@/lib/markets'
 import { OUTREACH_LABEL, TIER_LABEL } from '@/lib/education-guide/constants'
+import { FLAG_LABEL, type ReviewFlag } from '@/lib/education-guide/materials'
 import { DIFF_FIELDS, displayValue, fieldChanged } from '@/lib/education-guide/model'
 import { loadProfileById, updatePath } from '@/lib/education-guide/records'
+import { MaterialsPanel } from './MaterialsPanel'
 import { ReviewActions } from './ReviewActions'
 
 export const dynamic = 'force-dynamic'
@@ -31,9 +33,42 @@ export default async function EducationGuideReviewPage({ params }: { params: Pro
           {profile.published ? ' · published' : ' · unpublished'}
         </p>
         {profile.duplicateNote && <p className="mt-2 max-w-2xl text-[12px] text-amber-800">{profile.duplicateNote}</p>}
+        {profile.reviewFlags.length > 0 && (
+          <p className="mt-2 flex flex-wrap gap-1">
+            {profile.reviewFlags.map(flag => (
+              <span key={flag} className="rounded bg-amber-100 px-2 py-0.5 text-[11px] font-bold uppercase tracking-wide text-amber-900">
+                {FLAG_LABEL[flag as ReviewFlag] ?? flag}
+              </span>
+            ))}
+          </p>
+        )}
       </div>
       <div className="grid gap-4 p-6 lg:grid-cols-[1fr_280px]">
         <div className="space-y-4">
+          <MaterialsPanel
+            id={profile.listingId}
+            adName={profile.ad?.name ?? null}
+            advertorialName={profile.advertorialFile?.name ?? null}
+            advertorialUrl={profile.advertorialUrl}
+          />
+          {pending?.extras.ad?.decision === 'changes' && (
+            <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+              <strong>Ad change requested.</strong> Route this to the ad designer. {pending.extras.ad.note}
+              {pending.extras.ad.replacementName ? ` Replacement: ${pending.extras.ad.replacementName}.` : ''}
+            </p>
+          )}
+          {pending?.extras.advertorial?.decision === 'changes' && (
+            <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+              <strong>Advertorial change requested.</strong> {pending.extras.advertorial.note}
+              {pending.extras.advertorial.replacementName ? ` Replacement: ${pending.extras.advertorial.replacementName}.` : ''}
+            </p>
+          )}
+          {pending?.extras.interest?.interested && (
+            <p className="rounded-lg border border-portal-border bg-white px-4 py-3 text-sm text-portal-text">
+              <strong>{profile.tier === 'basic' ? 'Interested in advertising.' : 'Interested in an upgrade.'}</strong>
+              {pending.extras.interest.preferredContact ? ` Preferred contact: ${pending.extras.interest.preferredContact}` : ''}
+            </p>
+          )}
           {!pending && <p className="rounded-lg border border-portal-border bg-white px-4 py-6 text-sm text-portal-sub">No submission is waiting. The record below is the current listing.</p>}
           {pending && (
             <div className="rounded-lg border border-portal-border bg-white">

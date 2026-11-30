@@ -8,6 +8,7 @@ import {
 } from './constants'
 import type { EducationContent, EducationSchool, PrivateContact } from './model'
 import { asTier, contentFromStored } from './model'
+import { extrasFromPayload, PLACEHOLDER_PITCH, pitchFromStored, type SalesPitch, type SubmissionExtras } from './materials'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseEducationCsv } from './csv'
@@ -46,12 +47,17 @@ export interface ProfileRecord {
   admissions: PrivateContact
   content: EducationContent
   tier: EducationSchool['tier']
+  ad: { name: string; mime: string } | null
+  advertorialFile: { name: string; mime: string } | null
+  advertorialUrl: string | null
+  reviewFlags: string[]
   displayOrder: number
   published: boolean
   pending: {
     id: string
     payload: EducationContent
     admissions: PrivateContact
+    extras: SubmissionExtras
     submittedByName: string
     submittedByEmail: string
     submittedAt: string
@@ -78,6 +84,14 @@ interface ProfileRow {
   admissions_name: string | null
   admissions_email: string | null
   admissions_phone: string | null
+  current_ad_name?: string | null
+  current_ad_mime?: string | null
+  current_ad_path?: string | null
+  current_advertorial_name?: string | null
+  current_advertorial_mime?: string | null
+  current_advertorial_path?: string | null
+  current_advertorial_url?: string | null
+  review_flags?: string[] | null
   listing: ListingEmbed | ListingEmbed[] | null
 }
 
@@ -126,8 +140,38 @@ const DIRECTORY_COLUMNS = `
 const ADMIN_COLUMNS = `
   listing_id, market, update_token, outreach_status, duplicate_note, public_data,
   admissions_name, admissions_email, admissions_phone,
+  current_ad_name, current_ad_mime, current_ad_path,
+  current_advertorial_name, current_advertorial_mime, current_advertorial_path,
+  current_advertorial_url, review_flags,
   ${LISTING_EMBED}
 `
+
+function profileRecord(row: ProfileRow, token: string, pending: ProfileRecord['pending']): ProfileRecord {
+  const school = schoolFromProfile(row, true)
+  const ad = row.current_ad_path && row.current_ad_name
+    ? { name: row.current_ad_name, mime: row.current_ad_mime || 'application/octet-stream' }
+    : null
+  const advertorialFile = row.current_advertorial_path && row.current_advertorial_name
+    ? { name: row.current_advertorial_name, mime: row.current_advertorial_mime || 'application/octet-stream' }
+    : null
+  return {
+    listingId: school.id,
+    market: school.market,
+    outreach: (row.outreach_status as OutreachStatus) ?? 'not_contacted',
+    duplicateNote: row.duplicate_note,
+    token,
+    admissions: school.admissions ?? { name: null, email: null, phone: null },
+    content: school,
+    tier: school.tier,
+    ad,
+    advertorialFile,
+    advertorialUrl: row.current_advertorial_url ?? school.advertorialUrl,
+    reviewFlags: row.review_flags ?? [],
+    displayOrder: school.displayOrder,
+    published: school.published,
+    pending,
+  }
+}
 
 export async function loadSchools(market: string, includeUnpublished: boolean): Promise<EducationSchool[]> {
   if (fixtureEnabled()) return fixtureSchools(market)
@@ -152,6 +196,7 @@ export async function loadProfileByToken(token: string): Promise<ProfileRecord |
     const index = Number(token.slice('fixture-'.length))
     const school = schools[Number.isFinite(index) ? index : 0]
     if (!school) return null
+    const sampleAd = school.tier !== 'basic'
     return {
       listingId: school.id,
       market: 'rrp',
@@ -161,6 +206,10 @@ export async function loadProfileByToken(token: string): Promise<ProfileRecord |
       admissions: { name: null, email: null, phone: null },
       content: school,
       tier: school.tier,
+      ad: sampleAd ? { name: 'current-print-ad.png', mime: 'image/png' } : null,
+      advertorialFile: school.tier === 'advertorial' ? { name: 'advertorial.pdf', mime: 'application/pdf' } : null,
+      advertorialUrl: school.advertorialUrl,
+      reviewFlags: [],
       displayOrder: school.displayOrder,
       published: false,
       pending: null,
@@ -175,21 +224,7 @@ export async function loadProfileByToken(token: string): Promise<ProfileRecord |
     .maybeSingle()
   if (error || !data) return null
   const row = data as unknown as ProfileRow
-  const school = schoolFromProfile(row, true)
-  const pending = await latestPending(row.listing_id)
-  return {
-    listingId: school.id,
-    market: school.market,
-    outreach: (row.outreach_status as OutreachStatus),
-    duplicateNote: row.duplicate_note,
-    token,
-    admissions: school.admissions ?? { name: null, email: null, phone: null },
-    content: school,
-    tier: school.tier,
-    displayOrder: school.displayOrder,
-    published: school.published,
-    pending,
-  }
+  return profileRecord(row, token, await latestPending(row.listing_id))
 }
 
 export async function loadProfileById(listingId: string): Promise<ProfileRecord | null> {
@@ -201,20 +236,7 @@ export async function loadProfileById(listingId: string): Promise<ProfileRecord 
     .maybeSingle()
   if (error || !data) return null
   const row = data as unknown as ProfileRow
-  const school = schoolFromProfile(row, true)
-  return {
-    listingId: school.id,
-    market: school.market,
-    outreach: row.outreach_status as OutreachStatus,
-    duplicateNote: row.duplicate_note,
-    token: row.update_token ?? '',
-    admissions: school.admissions ?? { name: null, email: null, phone: null },
-    content: school,
-    tier: school.tier,
-    displayOrder: school.displayOrder,
-    published: school.published,
-    pending: await latestPending(school.id),
-  }
+  return profileRecord(row, row.update_token ?? '', await latestPending(row.listing_id))
 }
 
 async function latestPending(listingId: string): Promise<ProfileRecord['pending']> {
@@ -235,6 +257,7 @@ async function latestPending(listingId: string): Promise<ProfileRecord['pending'
     id: data.id as string,
     payload: contentFromStored(data.payload),
     admissions: { name: clip(admissions.name), email: clip(admissions.email), phone: clip(admissions.phone) },
+    extras: extrasFromPayload(raw, ''),
     submittedByName: data.submitted_by_name as string,
     submittedByEmail: data.submitted_by_email as string,
     submittedAt: data.submitted_at as string,
@@ -247,6 +270,22 @@ export function stateForMarket(market: string): string {
 
 export function updatePath(token: string): string {
   return `${EDUCATION_GUIDE_PATH}/update/${token}`
+}
+
+/** Brand pitch, then the neutral row, then the placeholder Jason has not approved yet. */
+export async function loadSalesPitch(market: string): Promise<SalesPitch> {
+  if (fixtureEnabled()) return PLACEHOLDER_PITCH
+  const supabase = createAdminClient()
+  const { data, error } = await supabase
+    .from('guide_type_copy')
+    .select('market, sales_pitch')
+    .eq('guide_type_slug', EDUCATION_GUIDE_TYPE)
+    .in('market', [market, '*'])
+  if (error || !data) return PLACEHOLDER_PITCH
+  const rows = data as Array<{ market: string; sales_pitch: unknown }>
+  const own = pitchFromStored(rows.find(r => r.market === market)?.sales_pitch)
+  if (own) return own
+  return pitchFromStored(rows.find(r => r.market === '*')?.sales_pitch) ?? PLACEHOLDER_PITCH
 }
 
 let fixtureCache: EducationSchool[] | null = null
