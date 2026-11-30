@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { parseEducationCsv, toInDataCsv } from '../src/lib/education-guide/csv'
 import { filterSchools } from '../src/lib/education-guide/filter'
+import { flagsForSubmission } from '../src/lib/education-guide/materials'
 import { cleanMojibake } from '../src/lib/education-guide/text'
 import type { EducationSchool } from '../src/lib/education-guide/model'
 
@@ -85,5 +86,17 @@ assert.equal(filterSchools(asSchools, { category: 'all', city: 'all', grade: 'al
 const homeschoolOnly = filterSchools(asSchools, { category: 'Homeschools', city: 'all', grade: 'all', chooseAct: false })
 assert.ok(homeschoolOnly.length > 0)
 assert.ok(homeschoolOnly.every(s => s.category === 'Homeschools'))
+
+assert.deepEqual(flagsForSubmission({
+  ad: { decision: 'changes', note: 'Crop the logo', replacementPath: null, replacementName: null },
+  advertorial: { decision: 'approve', note: null, replacementPath: null, replacementName: null },
+  interest: { interested: true, preferredContact: 'pat@school.edu' },
+}, true), ['ad_change', 'interest_upgrade'])
+
+assert.deepEqual(flagsForSubmission({
+  ad: null,
+  advertorial: { decision: 'changes', note: 'New photos', replacementPath: null, replacementName: null },
+  interest: null,
+}, false), ['advertorial_change'])
 
 console.log('education guide csv tests passed')

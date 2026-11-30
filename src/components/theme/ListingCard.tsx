@@ -170,11 +170,13 @@ export function ListingCard({ listing, guideUrlSlug, variant = 'standard', linkT
               </div>
             )}
 
-            <div className="flex items-center gap-2 mt-auto">
-              <Button asChild size="sm" className="rounded-full">
-                <Link href={`/${guideUrlSlug}/listings/${listing.slug}`}>View Full Profile</Link>
-              </Button>
-            </div>
+            {linkToDetail && (
+              <div className="flex items-center gap-2 mt-auto">
+                <Button asChild size="sm" className="rounded-full">
+                  <Link href={`/${guideUrlSlug}/listings/${listing.slug}`}>View Full Profile</Link>
+                </Button>
+              </div>
+            )}
           </div>
         </div>
       </div>

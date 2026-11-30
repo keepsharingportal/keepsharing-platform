@@ -52,6 +52,19 @@ export const OUTREACH_LABEL: Record<OutreachStatus, string> = {
 
 export const STORAGE_BUCKET = 'education-guide'
 
+/** Print ads and advertorial files. Not public. Served only through a token or admin check. */
+export const PRIVATE_BUCKET = 'education-guide-private'
+
+export const AD_MAX_BYTES = 25 * 1024 * 1024
+
+export const AD_FILE_TYPES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/tiff',
+  'image/tif',
+])
+
 export const LOGO_MAX_BYTES = 2 * 1024 * 1024
 export const PHOTO_MAX_BYTES = 5 * 1024 * 1024
 export const PHOTO_MAX_COUNT = 4

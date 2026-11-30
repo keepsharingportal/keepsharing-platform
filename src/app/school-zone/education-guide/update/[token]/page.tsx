@@ -4,7 +4,7 @@ import { PublicFooter } from '@/components/PublicFooter'
 import { loadBrand } from '@/lib/brands'
 import { chromeForBrand } from '@/lib/brands'
 import { MARKETS } from '@/lib/markets'
-import { loadProfileByToken } from '@/lib/education-guide/records'
+import { loadProfileByToken, loadSalesPitch } from '@/lib/education-guide/records'
 import { UpdateForm } from './UpdateForm'
 
 export const dynamic = 'force-dynamic'
@@ -42,6 +42,7 @@ export default async function EducationGuideUpdatePage({ params }: { params: Pro
     voice: null,
   })
   const contact = chrome.contactEmailEditorial ?? chrome.contactEmail
+  const pitch = await loadSalesPitch(profile.market)
 
   return (
     <>
@@ -53,6 +54,11 @@ export default async function EducationGuideUpdatePage({ params }: { params: Pro
           contactEmail={contact}
           initial={profile.pending?.payload ?? profile.content}
           admissions={profile.pending?.admissions ?? profile.admissions}
+          tier={profile.tier}
+          pitch={pitch}
+          ad={profile.ad}
+          advertorialFile={profile.advertorialFile}
+          advertorialUrl={profile.advertorialUrl}
         />
       </main>
       <PublicFooter brandSlug={profile.market} chrome={chrome} />

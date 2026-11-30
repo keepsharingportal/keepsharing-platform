@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { contentFromSubmission } from '@/lib/education-guide/model'
+import { extrasFromPayload, flagsForSubmission, replacementPrefix } from '@/lib/education-guide/materials'
 import { fixtureEnabled, imageUrlAllowed, loadProfileByToken } from '@/lib/education-guide/records'
 
 export const runtime = 'nodejs'
@@ -65,11 +66,17 @@ export async function POST(req: NextRequest) {
   }
 
   const admissions = contact(body?.admissions)
+  const prefix = replacementPrefix(profile.market, profile.listingId)
+  const extras = extrasFromPayload(body, prefix)
+  if (!profile.ad) extras.ad = null
+  if (!profile.advertorialFile && !profile.advertorialUrl) extras.advertorial = null
+  const isAdvertiser = profile.tier !== 'basic'
+  const flags = flagsForSubmission(extras, isAdvertiser)
   const { error } = await supabase.from('education_guide_submissions').insert({
     listing_id: profile.listingId,
     market: profile.market,
     status: 'pending',
-    payload: { ...parsed.content, admissions },
+    payload: { ...parsed.content, admissions, materials: { ad: extras.ad, advertorial: extras.advertorial }, interest: extras.interest },
     submitted_by_name: submittedByName,
     submitted_by_email: submittedByEmail,
   })
@@ -80,6 +87,7 @@ export async function POST(req: NextRequest) {
 
   await supabase.from('education_guide_profiles').update({
     outreach_status: 'submitted',
+    review_flags: flags,
   }).eq('listing_id', profile.listingId)
 
   return NextResponse.json({ ok: true })

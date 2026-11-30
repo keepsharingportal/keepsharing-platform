@@ -3,6 +3,7 @@ import { marketsToQuery, requireAdmin } from '@/lib/admin/auth'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { publicUrl } from '@/lib/markets'
 import { OUTREACH_LABEL, type OutreachStatus } from '@/lib/education-guide/constants'
+import { FLAG_LABEL, type ReviewFlag } from '@/lib/education-guide/materials'
 import { updatePath } from '@/lib/education-guide/records'
 import { CopyLinkButton } from './CopyLinkButton'
 
@@ -15,6 +16,7 @@ interface Row {
   outreach_status: OutreachStatus
   duplicate_note: string | null
   update_token: string
+  review_flags?: string[] | null
   public_data: { name?: string; category?: string; city?: string }
   listing: { listing_tier: string | null; is_published: boolean | null } | Array<{ listing_tier: string | null; is_published: boolean | null }> | null
 }
@@ -32,7 +34,7 @@ export default async function EducationGuideAdminPage() {
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from('education_guide_profiles')
-    .select('listing_id, market, outreach_status, duplicate_note, update_token, public_data, listing:guide_listings!inner(listing_tier, is_published)')
+    .select('listing_id, market, outreach_status, duplicate_note, update_token, review_flags, public_data, listing:guide_listings!inner(listing_tier, is_published)')
     .in('market', markets)
 
   return (
@@ -83,6 +85,15 @@ export default async function EducationGuideAdminPage() {
                             {row.public_data?.name ?? 'School'}
                           </Link>
                           {row.duplicate_note && <p className="mt-0.5 max-w-sm text-[11px] text-amber-800">{row.duplicate_note}</p>}
+                          {(row.review_flags ?? []).length > 0 && (
+                            <p className="mt-1 flex flex-wrap gap-1">
+                              {(row.review_flags ?? []).map(flag => (
+                                <span key={flag} className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-900">
+                                  {FLAG_LABEL[flag as ReviewFlag] ?? flag}
+                                </span>
+                              ))}
+                            </p>
+                          )}
                           <p className="text-[11px] text-portal-sub">{row.public_data?.city} · {row.market.toUpperCase()}{listing?.is_published ? '' : ' · unpublished'}</p>
                         </td>
                         <td className="px-3 py-2 text-portal-sub">{row.public_data?.category}</td>

@@ -3,9 +3,11 @@ import sharp from 'sharp'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { checkRateLimit } from '@/lib/rate-limit'
 import {
-  ALLOWED_IMAGE_TYPES, LOGO_MAX_BYTES, PHOTO_MAX_BYTES, STORAGE_BUCKET,
+  AD_FILE_TYPES, AD_MAX_BYTES, ALLOWED_IMAGE_TYPES, LOGO_MAX_BYTES, PHOTO_MAX_BYTES,
+  PRIVATE_BUCKET, STORAGE_BUCKET,
 } from '@/lib/education-guide/constants'
-import { loadProfileByToken } from '@/lib/education-guide/records'
+import { replacementPrefix } from '@/lib/education-guide/materials'
+import { fixtureEnabled, loadProfileByToken } from '@/lib/education-guide/records'
 
 export const runtime = 'nodejs'
 
@@ -18,12 +20,38 @@ export async function POST(req: NextRequest) {
   const token = String(form?.get('token') ?? '')
   const kind = String(form?.get('kind') ?? '')
   const file = form?.get('file')
-  if (!(file instanceof File) || (kind !== 'logo' && kind !== 'photo')) {
-    return NextResponse.json({ error: 'Choose an image to upload.' }, { status: 400 })
+  if (!(file instanceof File)) {
+    return NextResponse.json({ error: 'Choose a file to upload.' }, { status: 400 })
   }
 
   const profile = await loadProfileByToken(token)
   if (!profile) return NextResponse.json({ error: 'This update link is not valid.' }, { status: 404 })
+
+  if (kind === 'ad_replacement' || kind === 'advertorial_replacement') {
+    const mime = file.type === 'image/tif' ? 'image/tiff' : file.type
+    if (!AD_FILE_TYPES.has(mime)) {
+      return NextResponse.json({ error: 'Use a PDF, JPEG, PNG, or TIFF file.' }, { status: 400 })
+    }
+    if (file.size <= 0 || file.size > AD_MAX_BYTES) {
+      return NextResponse.json({ error: 'That file is too large. The limit is 25 MB.' }, { status: 400 })
+    }
+    if (fixtureEnabled()) {
+      return NextResponse.json({ path: `${replacementPrefix(profile.market, profile.listingId)}fixture`, name: file.name })
+    }
+    const safe = file.name.replace(/[^a-zA-Z0-9._-]/g, '').slice(0, 80) || 'file'
+    const objectPath = `${replacementPrefix(profile.market, profile.listingId)}${crypto.randomUUID()}-${safe}`
+    const supabase = createAdminClient()
+    const { error } = await supabase.storage.from(PRIVATE_BUCKET).upload(objectPath, Buffer.from(await file.arrayBuffer()), {
+      contentType: mime,
+      upsert: false,
+    })
+    if (error) return NextResponse.json({ error: 'The file could not be saved. Try again.' }, { status: 500 })
+    return NextResponse.json({ path: objectPath, name: file.name.slice(0, 200) })
+  }
+
+  if (kind !== 'logo' && kind !== 'photo') {
+    return NextResponse.json({ error: 'Choose a file to upload.' }, { status: 400 })
+  }
 
   if (!ALLOWED_IMAGE_TYPES.has(file.type)) {
     return NextResponse.json({ error: 'Use a JPEG, PNG, or WebP image.' }, { status: 400 })
