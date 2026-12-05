@@ -18,7 +18,7 @@ import {
 import { claimSubmit, postJsonForm, releaseSubmit } from '@/lib/submissions/public-form-client'
 
 const ROOT = path.resolve(import.meta.dirname, '..')
-const MIGRATION = path.join(ROOT, 'supabase/migrations/236_public_column_gaps.sql')
+const MIGRATION = path.join(ROOT, 'supabase/migrations/238_public_column_gaps.sql')
 const DB = 'submission_fix_test'
 
 function psql(sql: string): string {
@@ -233,7 +233,7 @@ test('submit and api routes do not report a save that did not happen', () => {
   }
 })
 
-test('migration 236 is additive and the schema accepts every form with and without a photo', () => {
+test('migration 238 is additive and the schema accepts every form with and without a photo', () => {
   const executable = readFileSync(MIGRATION, 'utf8')
     .replace(/\/\*[\s\S]*?\*\//g, '')
     .split('\n')

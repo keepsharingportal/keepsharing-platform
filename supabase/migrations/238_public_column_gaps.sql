@@ -1,4 +1,4 @@
--- Migration 236: columns the live site already selects, missing in production
+-- Migration 238: columns the live site already selects, missing in production
 --
 -- Postgres logs a missing-column error about once a minute for three
 -- columns the application queries by name. None of migrations 001–235
