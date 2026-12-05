@@ -1,20 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 import { generateFeatureArticle } from '@/lib/ai/article-generator'
-
-const FORM_CONFIG: Record<string, {
-  publication: 'RRP' | 'RRB'
-  department: string
-  articleWordCount: number
-  needsAI: boolean
-}> = {
-  'second-act':        { publication: 'RRB', department: 'Inspiration',       articleWordCount: 400, needsAI: true  },
-  'then-and-now':      { publication: 'RRB', department: 'Relationships',      articleWordCount: 400, needsAI: true  },
-  'ask-the-doctor':    { publication: 'RRB', department: 'Health',             articleWordCount: 0,   needsAI: false },
-  'student-spotlight': { publication: 'RRP', department: 'Student Spotlight',  articleWordCount: 200, needsAI: true  },
-  'local-kid':         { publication: 'RRP', department: 'Local Kid Cool Things', articleWordCount: 200, needsAI: true  },
-  'parent-poll':       { publication: 'RRP', department: 'Parent Poll',        articleWordCount: 0,   needsAI: false },
-}
+import {
+  CONTENT_DUPLICATE_WINDOW_MS,
+  matchingRecentSubmission,
+  prepareContentSubmission,
+} from '@/lib/submissions/content-submission'
 
 const MONTH_LABELS = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC']
 function currentMonthKey() {
@@ -22,78 +14,113 @@ function currentMonthKey() {
   return `${MONTH_LABELS[d.getMonth()]}${String(d.getFullYear()).slice(2)}`
 }
 
+const SAVE_FAILED = 'Sorry — we couldn\'t save your submission. Please try again.'
+
 export async function POST(req: NextRequest) {
+  let body: unknown
   try {
-    const body = await req.json() as {
-      formType: string
-      formData: Record<string, string>
-      name?: string
-      email?: string
-      phone?: string
+    body = await req.json()
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON' }, { status: 400 })
+  }
+
+  const prepared = prepareContentSubmission(body)
+  if (!prepared.ok) {
+    return NextResponse.json({ error: prepared.error }, { status: prepared.status })
+  }
+
+  // Service role, not the anon SSR client. `.insert().select()` is
+  // INSERT ... RETURNING. The anon role may insert but cannot select, and
+  // Postgres then aborts the whole statement — the row is not saved, while
+  // the form used to show success anyway. The service role bypasses RLS,
+  // so a returned id is proof the row committed. The key stays on the server.
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    console.error('[api/submissions] SUPABASE_SERVICE_ROLE_KEY is not configured')
+    return NextResponse.json({ error: SAVE_FAILED }, { status: 500 })
+  }
+
+  const { row, needsAI, articleWordCount, department } = prepared.value
+  let aiArticle: string | null = null
+
+  if (needsAI && process.env.ANTHROPIC_API_KEY) {
+    try {
+      const formDataStrings: Record<string, string> = {}
+      for (const [key, value] of Object.entries(row.form_data)) {
+        if (typeof value === 'string') formDataStrings[key] = value
+      }
+      aiArticle = await generateFeatureArticle(
+        row.form_type.replace(/-/g, ' '),
+        formDataStrings,
+        row.publication,
+        articleWordCount,
+      )
+    } catch (e) {
+      console.error('AI generation failed:', e)
     }
+  }
 
-    const cfg = FORM_CONFIG[body.formType]
-    if (!cfg) return NextResponse.json({ error: 'Unknown form type' }, { status: 400 })
+  const supabase = createAdminClient()
 
-    let aiArticle: string | null = null
-
-    // Generate AI article for relevant form types
-    if (cfg.needsAI && process.env.ANTHROPIC_API_KEY) {
-      try {
-        aiArticle = await generateFeatureArticle(
-          body.formType.replace(/-/g, ' '),
-          body.formData,
-          cfg.publication,
-          cfg.articleWordCount,
-        )
-      } catch (e) {
-        console.error('AI generation failed:', e)
+  if (row.email) {
+    const since = new Date(Date.now() - CONTENT_DUPLICATE_WINDOW_MS).toISOString()
+    const { data: recent, error: recentErr } = await supabase
+      .from('content_submissions')
+      .select('id, form_data, photo_urls')
+      .eq('form_type', row.form_type)
+      .eq('email', row.email)
+      .gte('created_at', since)
+      .order('created_at', { ascending: false })
+      .limit(5)
+    if (recentErr) {
+      console.error('[api/submissions] duplicate lookup failed:', recentErr.message)
+    } else {
+      const existingId = matchingRecentSubmission(recent ?? [], row.form_data, row.photo_urls)
+      if (existingId) {
+        return NextResponse.json({ id: existingId, hasArticle: !!aiArticle, duplicate: true })
       }
     }
-
-    const supabase = await createClient()
-
-    // Save submission
-    const { data: submission, error: subErr } = await supabase
-      .from('content_submissions')
-      .insert({
-        form_type:   body.formType,
-        publication: cfg.publication,
-        name:        body.name ?? null,
-        email:       body.email ?? null,
-        phone:       body.phone ?? null,
-        form_data:   body.formData,
-        ai_article:  aiArticle,
-        status:      aiArticle ? 'pending' : 'pending',
-      })
-      .select('id')
-      .single()
-
-    if (subErr) throw subErr
-
-    // Create editorial board item if AI generated article
-    if (aiArticle && submission) {
-      const title = body.formData.name ?? body.formData.studentName ?? body.formData.subject ?? body.name ?? 'New Submission'
-      await supabase.from('editorial_items').insert({
-        publication:          cfg.publication,
-        month_key:            currentMonthKey(),
-        title:                `${body.formType.replace(/-/g,' ')} — ${title}`,
-        department:           cfg.department,
-        status:               'draft-ready',
-        article_body:         aiArticle,
-        source_submission_id: submission.id,
-        form_exists:          true,
-      })
-    }
-
-    return NextResponse.json({ id: submission?.id ?? null, hasArticle: !!aiArticle })
-  } catch (e: unknown) {
-    const msg = e instanceof Error ? e.message : String(e)
-    return NextResponse.json({ error: msg }, { status: 500 })
   }
+
+  const { data: submission, error: subErr } = await supabase
+    .from('content_submissions')
+    .insert({ ...row, ai_article: aiArticle })
+    .select('id')
+    .maybeSingle()
+
+  if (subErr || !submission?.id) {
+    console.error('[api/submissions] insert failed:', row.form_type, subErr?.message ?? 'no id returned')
+    return NextResponse.json({ error: SAVE_FAILED }, { status: 500 })
+  }
+
+  // The editorial card is a convenience. The submission row is the save.
+  if (aiArticle) {
+    const fd = row.form_data
+    const title =
+      (typeof fd.name === 'string' && fd.name) ||
+      (typeof fd.studentName === 'string' && fd.studentName) ||
+      (typeof fd.student_name === 'string' && fd.student_name) ||
+      (typeof fd.subject === 'string' && fd.subject) ||
+      row.name
+    const { error: boardErr } = await supabase.from('editorial_items').insert({
+      publication:          row.publication,
+      month_key:            currentMonthKey(),
+      title:                `${row.form_type.replace(/-/g, ' ')} — ${title}`,
+      department,
+      status:               'draft-ready',
+      article_body:         aiArticle,
+      source_submission_id: submission.id,
+      form_exists:          true,
+    })
+    if (boardErr) console.error('[api/submissions] editorial item failed:', boardErr.message)
+  }
+
+  return NextResponse.json({ id: submission.id, hasArticle: !!aiArticle })
 }
 
 export async function GET(req: NextRequest) {
+  // Session client on purpose. This route is public; a service-role read
+  // would hand every submission to anyone who can call it. Staff see rows
+  // only when their JWT matches the existing select policy.
   const formType = req.nextUrl.searchParams.get('formType')
   try {
     const supabase = await createClient()

@@ -1,9 +1,10 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useBrandCopy, type BrandCopy } from '@/components/BrandCopyProvider'
 import { RefreshCw, CheckCircle2 } from 'lucide-react'
 import { RRPFormShell, rrpInput, rrpLabel, rrpTa } from './RRPFormShell'
+import { claimSubmit, postJsonForm, releaseSubmit } from '@/lib/submissions/public-form-client'
 
 // This month's poll question — would be dynamic in production
 const THIS_MONTHS_QUESTION = "What's the biggest challenge you face when choosing after-school activities for your kids?"
@@ -19,29 +20,34 @@ export function ParentPollForm() {
   const [form, setForm] = useState({ answer: '', firstName: '', neighborhood: NEIGHBORHOODS(copy)[0], email: '' })
   const [submitting, setSubmitting] = useState(false)
   const [done, setDone] = useState(false)
+  const [error, setError] = useState('')
+  const lock = useRef(false)
 
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setForm(f => ({ ...f, [k]: e.target.value }))
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!claimSubmit(lock)) return
+    setError('')
     setSubmitting(true)
     try {
-      await fetch('/api/submissions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          formType: 'parent-poll',
-          name:  form.firstName,
-          email: form.email,
-          formData: {
-            question:     THIS_MONTHS_QUESTION,
-            answer:       form.answer,
-            first_name:   form.firstName,
-            neighborhood: form.neighborhood,
-          },
-        }),
+      const result = await postJsonForm('/api/submissions', {
+        formType: 'parent-poll',
+        name:  form.firstName,
+        email: form.email || undefined,
+        formData: {
+          question:     THIS_MONTHS_QUESTION,
+          answer:       form.answer,
+          first_name:   form.firstName,
+          neighborhood: form.neighborhood,
+        },
       })
+      if (!result.ok) {
+        setError(result.error)
+        releaseSubmit(lock)
+        return
+      }
       setDone(true)
     } finally { setSubmitting(false) }
   }
@@ -90,6 +96,8 @@ export function ParentPollForm() {
         </div>
 
         <p className="text-xs text-gray-400">Responses may be quoted in {brandName} (first name + neighborhood only). No last names ever published.</p>
+
+        {error && <p role="alert" className="text-sm text-red-800 bg-red-50 border border-red-200 rounded-xl px-3 py-2">{error}</p>}
 
         <button type="submit" disabled={submitting || !form.answer || !form.firstName}
           className="w-full py-3 text-sm font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center gap-2">

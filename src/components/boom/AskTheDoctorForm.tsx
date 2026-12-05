@@ -1,8 +1,9 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { RefreshCw, Check } from 'lucide-react'
 import { BoomFormShell, boomInput, boomInput2, boomLabel, GOLD, NAVY } from './BoomFormShell'
+import { claimSubmit, postJsonForm, releaseSubmit } from '@/lib/submissions/public-form-client'
 
 const inp = `${boomInput} ${boomInput2}`
 const lbl = `${boomLabel} text-[#D8D0C0]`
@@ -13,27 +14,32 @@ export function AskTheDoctorForm() {
   const [form, setForm] = useState({ firstName: '', ageRange: AGE_RANGES[1], question: '', email: '' })
   const [submitting, setSubmitting] = useState(false)
   const [done, setDone] = useState(false)
+  const [error, setError] = useState('')
+  const lock = useRef(false)
 
   const charLeft = 300 - form.question.length
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!claimSubmit(lock)) return
+    setError('')
     setSubmitting(true)
     try {
-      await fetch('/api/submissions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          formType: 'ask-the-doctor',
-          name: form.firstName,
-          email: form.email,
-          formData: {
-            first_name: form.firstName,
-            age_range:  form.ageRange,
-            question:   form.question,
-          },
-        }),
+      const result = await postJsonForm('/api/submissions', {
+        formType: 'ask-the-doctor',
+        name: form.firstName,
+        email: form.email,
+        formData: {
+          first_name: form.firstName,
+          age_range:  form.ageRange,
+          question:   form.question,
+        },
       })
+      if (!result.ok) {
+        setError(result.error)
+        releaseSubmit(lock)
+        return
+      }
       setDone(true)
     } finally { setSubmitting(false) }
   }
@@ -92,6 +98,8 @@ export function AskTheDoctorForm() {
           <label className={lbl}>Email (for follow-up only) *</label>
           <input required type="email" value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} className={inp} placeholder="your@email.com" />
         </div>
+
+        {error && <p role="alert" className="text-sm rounded-xl px-3 py-2" style={{ backgroundColor: 'rgba(239,68,68,0.12)', color: '#FCA5A5' }}>{error}</p>}
 
         <button type="submit" disabled={submitting || !form.firstName || !form.question || !form.email}
           className="w-full py-3.5 text-base font-bold rounded-xl transition-all hover:opacity-90 disabled:opacity-50"

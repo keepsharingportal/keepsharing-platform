@@ -1,8 +1,9 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { RefreshCw, Check } from 'lucide-react'
 import { BoomFormShell, boomInput, boomInput2, boomLabel, GOLD, NAVY } from './BoomFormShell'
+import { claimSubmit, postJsonForm, releaseSubmit } from '@/lib/submissions/public-form-client'
 
 const inp = `${boomInput} ${boomInput2}`
 const lbl = `${boomLabel} text-[#D8D0C0]`
@@ -15,34 +16,39 @@ export function SecondActForm() {
   })
   const [submitting, setSubmitting] = useState(false)
   const [done, setDone] = useState(false)
+  const [error, setError] = useState('')
+  const lock = useRef(false)
 
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
     setForm(f => ({ ...f, [k]: e.target.value }))
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!claimSubmit(lock)) return
+    setError('')
     setSubmitting(true)
     try {
-      await fetch('/api/submissions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          formType: 'second-act',
+      const result = await postJsonForm('/api/submissions', {
+        formType: 'second-act',
+        name: form.name,
+        email: form.email,
+        phone: form.phone || undefined,
+        formData: {
           name: form.name,
-          email: form.email,
-          phone: form.phone || undefined,
-          formData: {
-            name: form.name,
-            age: form.age,
-            neighborhood: form.neighborhood,
-            what_they_started: form.whatStarted,
-            when_they_started: form.whenStarted,
-            why: form.why,
-            what_surprised_them: form.whatSurprised,
-            advice_for_others: form.adviceForOthers,
-          },
-        }),
+          age: form.age,
+          neighborhood: form.neighborhood,
+          what_they_started: form.whatStarted,
+          when_they_started: form.whenStarted,
+          why: form.why,
+          what_surprised_them: form.whatSurprised,
+          advice_for_others: form.adviceForOthers,
+        },
       })
+      if (!result.ok) {
+        setError(result.error)
+        releaseSubmit(lock)
+        return
+      }
       setDone(true)
     } finally { setSubmitting(false) }
   }
@@ -121,6 +127,8 @@ export function SecondActForm() {
         </div>
 
         <p className="text-xs" style={{ color: '#8B7340' }}>By submitting, you agree that River Region Boom may publish your story (with your permission) in print and online. Your contact info is never published.</p>
+
+        {error && <p role="alert" className="text-sm rounded-xl px-3 py-2" style={{ backgroundColor: 'rgba(239,68,68,0.12)', color: '#FCA5A5' }}>{error}</p>}
 
         <button type="submit" disabled={submitting || !form.name || !form.whatStarted || !form.why || !form.email}
           className={goldBtn} style={{ backgroundColor: GOLD, color: NAVY }}>

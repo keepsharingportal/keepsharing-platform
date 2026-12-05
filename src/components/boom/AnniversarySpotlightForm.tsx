@@ -1,8 +1,9 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { BoomFormShell, boomInput, boomInput2, boomLabel } from './BoomFormShell'
 import { cn } from '@/lib/utils'
+import { claimSubmit, postJsonForm, releaseSubmit } from '@/lib/submissions/public-form-client'
 
 type Tier = 'free' | 'featured' | 'premium'
 
@@ -58,26 +59,30 @@ export function AnniversarySpotlightForm() {
   const [submitting, setSubmitting]       = useState(false)
   const [error, setError]                 = useState('')
   const [done, setDone]                   = useState(false)
+  const lock = useRef(false)
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!claimSubmit(lock)) return
     setError('')
     setSubmitting(true)
 
     try {
       if (tier === 'free') {
-        const res = await fetch('/api/submissions', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            formType: 'anniversary-spotlight',
-            person1Name, person2Name,
-            yearsTogether: yearsTogther,
-            anniversaryDate,
-            shortMessage, email, tier,
-          }),
+        const result = await postJsonForm('/api/submissions', {
+          formType: 'anniversary-spotlight',
+          name: `${person1Name} & ${person2Name}`,
+          email,
+          person1Name, person2Name,
+          yearsTogether: yearsTogther,
+          anniversaryDate,
+          shortMessage, tier,
         })
-        if (!res.ok) throw new Error('Submission failed')
+        if (!result.ok) {
+          setError(result.error)
+          releaseSubmit(lock)
+          return
+        }
         setDone(true)
       } else {
         const res = await fetch('/api/anniversary-spotlight/checkout', {
@@ -94,6 +99,7 @@ export function AnniversarySpotlightForm() {
         if (url) window.location.href = url
       }
     } catch (err) {
+      releaseSubmit(lock)
       setError(err instanceof Error ? err.message : 'Something went wrong. Please try again.')
     } finally {
       setSubmitting(false)
