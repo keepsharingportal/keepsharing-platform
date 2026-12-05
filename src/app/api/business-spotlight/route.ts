@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
 import { createAdminClient } from '@/lib/supabase/admin'
+import {
+  SPOTLIGHT_BUCKET,
+  stripDraftMarkdown,
+  urlsForStoredPhotos,
+  type StoredSpotlightObject,
+} from '@/lib/business-spotlight/photos'
+import { photoReceiptMatches } from '@/lib/business-spotlight/photo-receipt'
 
 const anthropic = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY ?? '',
@@ -9,7 +16,11 @@ const anthropic = new Anthropic({
 interface SpotlightBody {
   info: { businessName: string; contactName: string; email: string; phone: string; website?: string }
   answers: Record<string, string>
+  photoPaths?: unknown
+  photoReceipt?: unknown
 }
+
+const SAVE_FAILED = 'Sorry — we couldn\'t save your submission. Please try again.'
 
 const QUESTION_LABELS = [
   'What the business does and who they serve',
@@ -22,15 +33,79 @@ const QUESTION_LABELS = [
   'How to get in touch',
 ]
 
-export async function POST(req: NextRequest) {
-  try {
-    const { info, answers } = await req.json() as SpotlightBody
+function requestedPaths(body: SpotlightBody): string[] {
+  if (body.photoPaths == null) return []
+  if (!Array.isArray(body.photoPaths) || body.photoPaths.some(path => typeof path !== 'string')) return []
+  return body.photoPaths as string[]
+}
 
-    // Build the Q&A context for Claude
+async function listFolder(folder: string): Promise<StoredSpotlightObject[]> {
+  const admin = createAdminClient()
+  const { data, error } = await admin.storage.from(SPOTLIGHT_BUCKET).list(folder)
+  if (error) throw new Error(error.message)
+  return (data ?? []).map(file => {
+    const meta = file.metadata as { size?: number; mimetype?: string } | null
+    return {
+      name: file.name,
+      size: typeof meta?.size === 'number' ? meta.size : null,
+      mimetype: typeof meta?.mimetype === 'string' ? meta.mimetype : null,
+    }
+  })
+}
+
+export async function POST(req: NextRequest) {
+  let body: SpotlightBody
+  try {
+    body = await req.json() as SpotlightBody
+  } catch {
+    return NextResponse.json({ error: 'Invalid JSON', article: null, success: false }, { status: 400 })
+  }
+
+  const { info, answers } = body
+  if (!info?.businessName || !info.contactName || !info.email || !answers) {
+    return NextResponse.json({ error: 'Please complete the business information and questions.', article: null, success: false }, { status: 400 })
+  }
+
+  if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+    console.error('[business-spotlight] SUPABASE_SERVICE_ROLE_KEY is not configured')
+    return NextResponse.json({ error: SAVE_FAILED, article: null, success: false }, { status: 500 })
+  }
+
+  if (body.photoPaths != null && !Array.isArray(body.photoPaths)) {
+    return NextResponse.json({ error: 'A photo upload could not be verified.', article: null, success: false }, { status: 400 })
+  }
+  if (Array.isArray(body.photoPaths) && body.photoPaths.some(path => typeof path !== 'string')) {
+    return NextResponse.json({ error: 'A photo upload could not be verified.', article: null, success: false }, { status: 400 })
+  }
+  const paths = requestedPaths(body)
+  if (paths.length > 0 && !photoReceiptMatches(paths, body.photoReceipt)) {
+    return NextResponse.json({ error: 'A photo upload could not be verified.', article: null, success: false }, { status: 400 })
+  }
+
+  let photoUrls: string[] = []
+  if (paths.length > 0) {
+    const folder = paths[0].split('/').slice(0, 2).join('/')
+    let objects: StoredSpotlightObject[]
+    try {
+      objects = await listFolder(folder)
+    } catch (err) {
+      console.error('[business-spotlight] could not read uploaded photos:', err)
+      return NextResponse.json({ error: SAVE_FAILED, article: null, success: false }, { status: 500 })
+    }
+    const confirmed = urlsForStoredPhotos(process.env.NEXT_PUBLIC_SUPABASE_URL, paths, objects)
+    if (!confirmed.ok) {
+      const admin = createAdminClient()
+      await admin.storage.from(SPOTLIGHT_BUCKET).remove(paths)
+      return NextResponse.json({ error: confirmed.error, article: null, success: false }, { status: 400 })
+    }
+    photoUrls = confirmed.urls
+  }
+
+  try {
     const qaText = QUESTION_LABELS.map((label, i) => {
       const key = `q${i + 1}`
       const ans = answers[key]?.trim()
-      return ans ? `**${label}:** ${ans}` : null
+      return ans ? `${label}: ${ans}` : null
     }).filter(Boolean).join('\n\n')
 
     const prompt = `You are a warm, professional editorial writer for River Region Parents, a hyperlocal family magazine in Montgomery, Alabama. Write a 400-word business spotlight article about ${info.businessName}.
@@ -49,6 +124,7 @@ Guidelines:
 - Do NOT use generic filler phrases like "in conclusion" or "in summary"
 - Keep it exactly around 400 words — tight, readable, no fluff
 - Make it feel local and specific to Montgomery, not generic
+- Write plain text only. Do not use markdown or asterisks, including around the phone number and website
 
 Business details:
 - Name: ${info.businessName}
@@ -64,18 +140,10 @@ Write the article now:`
       messages: [{ role: 'user', content: prompt }],
     })
 
-    const article = message.content[0].type === 'text' ? message.content[0].text : ''
+    const article = stripDraftMarkdown(message.content[0].type === 'text' ? message.content[0].text : '')
 
-    // Service role for both writes. The spotlight insert is allowed for
-    // anon, but notifications has no anon policy — that insert was rejected
-    // by RLS and the error was discarded, so staff never saw the queue item.
-    // A public insert policy on notifications would let anyone write the
-    // staff inbox. The key stays on the server. Success requires both ids.
-    if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
-      console.error('[business-spotlight] SUPABASE_SERVICE_ROLE_KEY is not configured')
-      return NextResponse.json({ error: 'Sorry — we couldn\'t save your submission. Please try again.', article: null, success: false }, { status: 500 })
-    }
-
+    // Service role for the row and the staff notification. Anon has no
+    // insert policy on notifications. photo_urls[0] is the hero.
     const admin = createAdminClient()
     const { data: spotlight, error: spotErr } = await admin.from('business_spotlights').insert({
       business_name: info.businessName,
@@ -85,6 +153,7 @@ Write the article now:`
       website:       info.website ?? null,
       answers:       answers,
       article_draft: article,
+      photo_urls:    photoUrls,
       status:        'pending_review',
       publication:   'RRP',
       submitted_at:  new Date().toISOString(),
@@ -92,7 +161,8 @@ Write the article now:`
 
     if (spotErr || !spotlight?.id) {
       console.error('[business-spotlight] insert failed:', spotErr?.message ?? 'no id returned')
-      return NextResponse.json({ error: 'Sorry — we couldn\'t save your submission. Please try again.', article: null, success: false }, { status: 500 })
+      if (paths.length > 0) await admin.storage.from(SPOTLIGHT_BUCKET).remove(paths)
+      return NextResponse.json({ error: SAVE_FAILED, article: null, success: false }, { status: 500 })
     }
 
     const { data: note, error: noteErr } = await admin.from('notifications').insert({
@@ -101,20 +171,31 @@ Write the article now:`
       body:    `AI article draft generated · ${info.contactName} · ${info.email}`,
       urgency: 'incoming',
       publication: 'RRP',
-      metadata: { businessName: info.businessName, email: info.email, spotlightId: spotlight.id },
+      metadata: {
+        businessName: info.businessName,
+        email: info.email,
+        spotlightId: spotlight.id,
+        heroPhoto: photoUrls[0] ?? null,
+        photoCount: photoUrls.length,
+      },
     }).select('id').maybeSingle()
 
     if (noteErr || !note?.id) {
       console.error('[business-spotlight] notification insert failed:', noteErr?.message ?? 'no id returned')
       const { error: rollbackErr } = await admin.from('business_spotlights').delete().eq('id', spotlight.id)
       if (rollbackErr) console.error('[business-spotlight] could not roll back spotlight:', rollbackErr.message)
-      return NextResponse.json({ error: 'Sorry — we couldn\'t save your submission. Please try again.', article: null, success: false }, { status: 500 })
+      if (paths.length > 0) await admin.storage.from(SPOTLIGHT_BUCKET).remove(paths)
+      return NextResponse.json({ error: SAVE_FAILED, article: null, success: false }, { status: 500 })
     }
 
-    return NextResponse.json({ article, success: true, id: spotlight.id })
+    return NextResponse.json({ article, success: true, id: spotlight.id, photoUrls })
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err)
     console.error('Business spotlight API error:', msg)
-    return NextResponse.json({ error: 'Sorry — we couldn\'t save your submission. Please try again.', article: null, success: false }, { status: 500 })
+    if (paths.length > 0 && process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      const admin = createAdminClient()
+      await admin.storage.from(SPOTLIGHT_BUCKET).remove(paths)
+    }
+    return NextResponse.json({ error: SAVE_FAILED, article: null, success: false }, { status: 500 })
   }
 }

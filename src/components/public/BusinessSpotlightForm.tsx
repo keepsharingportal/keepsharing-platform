@@ -3,6 +3,8 @@
 import { useState, useRef } from 'react'
 import { useBrandCopy, type BrandCopy } from '@/components/BrandCopyProvider'
 import { Building2, Upload, X, ChevronRight, CheckCircle2, Loader2 } from 'lucide-react'
+import { photoSpecError, stripDraftMarkdown } from '@/lib/business-spotlight/photos'
+import { uploadSpotlightPhotos } from '@/lib/business-spotlight/upload-client'
 
 const QUESTIONS = [
   { id: 'q1', label: 'What does your business do, and who do you serve?',           placeholder: 'Tell us about your products or services and your ideal customer…' },
@@ -42,9 +44,23 @@ export function BusinessSpotlightForm() {
     setInfo((p) => ({ ...p, [k]: e.target.value }))
 
   const handlePhotos = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files ?? []).slice(0, 5 - photos.length)
-    setPhotos((prev) => [...prev, ...files].slice(0, 5))
-    files.forEach((f) => {
+    const incoming = Array.from(e.target.files ?? [])
+    e.target.value = ''
+    const room = 5 - photos.length
+    const accepted: File[] = []
+    for (const file of incoming) {
+      if (accepted.length >= room) break
+      const problem = photoSpecError({ type: file.type, size: file.size })
+      if (problem) {
+        setError(problem)
+        continue
+      }
+      accepted.push(file)
+    }
+    if (accepted.length === 0) return
+    setError('')
+    setPhotos((prev) => [...prev, ...accepted].slice(0, 5))
+    accepted.forEach((f) => {
       const reader = new FileReader()
       reader.onload = (ev) => setPreviews((prev) => [...prev, ev.target?.result as string].slice(0, 5))
       reader.readAsDataURL(f)
@@ -63,22 +79,37 @@ export function BusinessSpotlightForm() {
     setStep('submitting')
     setSubmitting(true)
     try {
+      const uploaded = photos.length > 0
+        ? await uploadSpotlightPhotos(photos)
+        : { paths: [] as string[], receipt: '' }
       const res = await fetch('/api/business-spotlight', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ info, answers }),
+        body: JSON.stringify({
+          info,
+          answers,
+          ...(uploaded.paths.length > 0
+            ? { photoPaths: uploaded.paths, photoReceipt: uploaded.receipt }
+            : {}),
+        }),
       })
-      const data = await res.json().catch(() => ({})) as { article?: string | null; success?: boolean; error?: string; id?: string }
+      const data = await res.json().catch(() => ({})) as { article?: string | null; success?: boolean; error?: string; id?: string; photoUrls?: string[] }
       if (!res.ok || data.success !== true || !data.id) {
         setError(data.error || 'Sorry — we couldn\'t save your submission. Please try again.')
         setStep('review')
         lock.current = false
         return
       }
-      setArticle(data.article ?? null)
+      if (photos.length > 0 && (!data.photoUrls || data.photoUrls.length !== photos.length)) {
+        setError('Sorry — we couldn\'t save your submission. Please try again.')
+        setStep('review')
+        lock.current = false
+        return
+      }
+      setArticle(data.article ? stripDraftMarkdown(data.article) : null)
       setStep('done')
-    } catch {
-      setError('Sorry — we couldn\'t save your submission. Please try again.')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Sorry — we couldn\'t save your submission. Please try again.')
       setStep('review')
       lock.current = false
     } finally {
@@ -190,7 +221,7 @@ export function BusinessSpotlightForm() {
       <div>
         <button onClick={() => setStep('questions')} className="text-sm text-blue-600 hover:text-blue-800 mb-4 flex items-center gap-1">← Back</button>
         <h2 className="text-2xl font-bold text-gray-900 mb-1">Add Your Photos</h2>
-        <p className="text-sm text-gray-500">Upload up to 5 photos for your business spotlight. High-resolution JPG or PNG. First photo will be the hero image.</p>
+        <p className="text-sm text-gray-500">Add up to 5 photos. JPG, PNG, or WebP, 10 MB each. The first photo is the hero. Photos are optional and upload when you submit.</p>
       </div>
 
       <div className="bg-white rounded-2xl border border-gray-200 p-6">
@@ -221,13 +252,15 @@ export function BusinessSpotlightForm() {
             className="border-2 border-dashed border-gray-200 rounded-2xl p-10 text-center cursor-pointer hover:border-gray-300 hover:bg-gray-50 transition-colors">
             <Upload size={32} className="text-gray-400 mx-auto mb-2" />
             <p className="text-sm font-medium text-gray-700">Click to upload photos</p>
-            <p className="text-xs text-gray-400 mt-1">JPG or PNG · Up to 5 photos · 10MB max each</p>
+            <p className="text-xs text-gray-400 mt-1">JPG, PNG, or WebP · Up to 5 photos · 10 MB each</p>
           </div>
         )}
 
         <input ref={fileRef} type="file" accept="image/jpeg,image/png,image/webp" multiple className="hidden" onChange={handlePhotos} />
         <p className="text-xs text-gray-400 mt-3">{5 - photos.length} photo slot{5 - photos.length !== 1 ? 's' : ''} remaining</p>
       </div>
+
+      {error && <p role="alert" className="text-sm text-red-800 bg-red-50 border border-red-200 rounded-xl px-3 py-2">{error}</p>}
 
       <button onClick={() => setStep('review')}
         className="w-full flex items-center justify-center gap-2 py-3.5 text-base font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 transition-colors">
@@ -248,7 +281,7 @@ export function BusinessSpotlightForm() {
         <div className="px-5 py-4"><span className="text-xs font-semibold text-gray-500 uppercase">Business</span><p className="text-sm font-medium text-gray-900 mt-1">{info.businessName}</p></div>
         <div className="px-5 py-4"><span className="text-xs font-semibold text-gray-500 uppercase">Contact</span><p className="text-sm text-gray-700 mt-1">{info.contactName} · {info.email} · {info.phone}</p></div>
         <div className="px-5 py-4"><span className="text-xs font-semibold text-gray-500 uppercase">Questions answered</span><p className="text-sm text-gray-700 mt-1">{QUESTIONS.filter((q) => answers[q.id]?.trim()).length} of 8</p></div>
-        <div className="px-5 py-4"><span className="text-xs font-semibold text-gray-500 uppercase">Photos</span><p className="text-sm text-gray-700 mt-1">{photos.length} photo{photos.length !== 1 ? 's' : ''} uploaded</p></div>
+        <div className="px-5 py-4"><span className="text-xs font-semibold text-gray-500 uppercase">Photos</span><p className="text-sm text-gray-700 mt-1">{photos.length === 0 ? 'None selected. A photo is optional.' : `${photos.length} photo${photos.length === 1 ? '' : 's'} selected. The first one is the hero and uploads when you submit.`}</p></div>
       </div>
 
       <div className="bg-blue-50 rounded-2xl border border-blue-200 p-5">
@@ -274,8 +307,8 @@ export function BusinessSpotlightForm() {
   if (step === 'submitting') return (
     <div className="text-center py-16">
       <Loader2 size={40} className="animate-spin text-blue-500 mx-auto mb-4" />
-      <h2 className="text-xl font-semibold text-gray-900 mb-2">Writing your article…</h2>
-      <p className="text-sm text-gray-500">Our AI is crafting a 400-word article from your answers. This takes about 15 seconds.</p>
+      <h2 className="text-xl font-semibold text-gray-900 mb-2">{photos.length > 0 ? 'Uploading your photos…' : 'Writing your article…'}</h2>
+      <p className="text-sm text-gray-500">{photos.length > 0 ? 'Sending your photos, then writing the draft. This takes about 15 seconds after the upload.' : 'Our AI is crafting a 400-word article from your answers. This takes about 15 seconds.'}</p>
     </div>
   )
 
@@ -295,7 +328,7 @@ export function BusinessSpotlightForm() {
             <span className="text-xs font-bold text-blue-600 uppercase tracking-wider">Article Draft Preview</span>
             <span className="text-xs bg-amber-50 text-amber-700 px-2 py-0.5 rounded-full ring-1 ring-amber-200 font-medium">Pending editorial review</span>
           </div>
-          <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-line">{article}</p>
+          <p className="text-sm text-gray-700 leading-relaxed whitespace-pre-line">{stripDraftMarkdown(article)}</p>
         </div>
       )}
       <p className="text-sm text-gray-500">Questions? Call <a href="tel:(334)555-0100" className="text-blue-600 font-medium">(334) 555-0100</a></p>
