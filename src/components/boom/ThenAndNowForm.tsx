@@ -1,8 +1,9 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { RefreshCw, Check } from 'lucide-react'
 import { BoomFormShell, boomInput, boomInput2, boomLabel, GOLD, NAVY } from './BoomFormShell'
+import { claimSubmit, postJsonForm, releaseSubmit } from '@/lib/submissions/public-form-client'
 
 const inp = `${boomInput} ${boomInput2}`
 const lbl = `${boomLabel} text-[#D8D0C0]`
@@ -23,29 +24,34 @@ export function ThenAndNowForm() {
   })
   const [submitting, setSubmitting] = useState(false)
   const [done, setDone] = useState(false)
+  const [error, setError] = useState('')
+  const lock = useRef(false)
 
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm(f => ({ ...f, [k]: e.target.value }))
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!claimSubmit(lock)) return
+    setError('')
     setSubmitting(true)
     try {
-      await fetch('/api/submissions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          formType: 'then-and-now',
-          name: `${form.name1} & ${form.name2}`,
-          email: form.email,
-          formData: {
-            couple: `${form.name1} and ${form.name2}`,
-            years_together: form.yearsTogether,
-            anniversary_date: form.anniversaryDate,
-            ...Object.fromEntries(QUESTIONS.map(q => [q.key, form[q.key as keyof typeof form]])),
-          },
-        }),
+      const result = await postJsonForm('/api/submissions', {
+        formType: 'then-and-now',
+        name: `${form.name1} & ${form.name2}`,
+        email: form.email,
+        formData: {
+          couple: `${form.name1} and ${form.name2}`,
+          years_together: form.yearsTogether,
+          anniversary_date: form.anniversaryDate,
+          ...Object.fromEntries(QUESTIONS.map(q => [q.key, form[q.key as keyof typeof form]])),
+        },
       })
+      if (!result.ok) {
+        setError(result.error)
+        releaseSubmit(lock)
+        return
+      }
       setDone(true)
     } finally { setSubmitting(false) }
   }
@@ -92,6 +98,8 @@ export function ThenAndNowForm() {
         </div>
 
         <p className="text-xs" style={{ color: '#8B7340' }}>Please email photos (then + now) to photos@riverregionboom.com after submitting. Subject: Then and Now — [Your Names]</p>
+
+        {error && <p role="alert" className="text-sm rounded-xl px-3 py-2" style={{ backgroundColor: 'rgba(239,68,68,0.12)', color: '#FCA5A5' }}>{error}</p>}
 
         <button type="submit" disabled={submitting || !form.name1 || !form.name2 || !form.email}
           className={`w-full py-3.5 text-base font-bold rounded-xl transition-all hover:opacity-90 disabled:opacity-50`}

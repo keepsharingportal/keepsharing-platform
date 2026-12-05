@@ -9,7 +9,7 @@ import { brandifyCopy, brandifyFields } from '@/lib/brandify'
 import type { ReactNode }      from 'react'
 import { redirect, notFound }  from 'next/navigation'
 import Link                    from 'next/link'
-import { ArrowLeft, ArrowRight, Camera, Clock, Users, Heart } from 'lucide-react'
+import { ArrowLeft, Camera, Clock, Users, Heart } from 'lucide-react'
 import { createAdminClient }   from '@/lib/supabase/admin'
 import {
   SUBMISSION_TYPES, getSubmissionType, TYPE_COLORS,
@@ -18,6 +18,12 @@ import {
 import { getColumnBrand, type ColumnBrand } from '@/lib/articles/column-brand'
 import { getColumnBranding } from '@/lib/column-branding'
 import { uploadSubmissionPhoto } from '@/lib/submissions-photo'
+import {
+  COMMUNITY_DUPLICATE_WINDOW_MS,
+  communityPhotoUrls,
+  isSameCommunityBurst,
+} from '@/lib/submissions/community-row'
+import { GuardedSubmitForm, SubmitPendingButton } from './SubmitControls'
 
 // ── Submission-type → editorial column slug ──────────────────────────────────
 // Each row that maps to a real on-site editorial column gets its brand
@@ -232,6 +238,10 @@ export default async function SubmitTypePage({
       }
     }
 
+    // Never null. The column is NOT NULL; an explicit null overrides the
+    // '[]' default and the insert fails with 23502. No photo is valid.
+    const storedPhotoUrls = communityPhotoUrls(photoUrls)
+
     // For business role the subject IS the business — mirror the
     // related_business_name (populated by the per-type field loop
     // above when a field has coreField='related_business_name')
@@ -251,6 +261,24 @@ export default async function SubmitTypePage({
       if (contact_name)                payload.nominee_contact_name = contact_name
       payload.nominee_email            = nominee_email.trim()
       payload.nominee_phone            = nominee_phone.trim()
+    }
+
+    // A second click while the first request is in flight is stopped in the
+    // browser. This catches the ones that still land: identical payload
+    // from the same address within a few seconds reuses the first row
+    // instead of inserting another.
+    const since = new Date(Date.now() - COMMUNITY_DUPLICATE_WINDOW_MS).toISOString()
+    const { data: recent, error: recentErr } = await supabase
+      .from('community_submissions')
+      .select('id, payload, photo_urls')
+      .eq('submission_type', type)
+      .eq('submitter_email', submitter_email)
+      .gte('created_at', since)
+      .limit(5)
+    if (recentErr) {
+      console.error('[submit duplicate lookup] failed:', type, recentErr.message)
+    } else if (isSameCommunityBurst(recent ?? [], payload, storedPhotoUrls)) {
+      redirect(`/submit/${type}?submitted=true`)
     }
 
     const { error: insertErr } = await supabase.from('community_submissions').insert({
@@ -281,7 +309,8 @@ export default async function SubmitTypePage({
       // web_image_url/print_image_url (set above); the rest are extras.
       // Stored as JSONB array of { web, print } objects so the editor
       // can pull either when building the article hero / print spread.
-      photo_urls:      photoUrls.length > 0 ? photoUrls : null,
+      // Empty array when the submitter skipped the optional photo.
+      photo_urls:      storedPhotoUrls,
       status: 'new',
     })
 
@@ -306,7 +335,7 @@ export default async function SubmitTypePage({
         submitterEmail: submitter_email,
         subjectLine:    related_person_name ?? related_business_name ?? related_school_name ?? '(no name given)',
         payload,
-        photoCount:     photoUrls.length,
+        photoCount:     storedPhotoUrls.length,
       })
     } catch (e) {
       console.error('[submit notify] failed:', e)
@@ -452,7 +481,7 @@ export default async function SubmitTypePage({
           </div>
         )}
 
-        <form action={submitForm} encType="multipart/form-data" className="flex flex-col gap-6">
+        <GuardedSubmitForm action={submitForm} className="flex flex-col gap-6">
 
           <FormCard title={config.nomineeContact === 'required' ? 'About You (the nominator)' : 'About You'}>
             <FormRow label="Your Name" required>
@@ -608,19 +637,13 @@ export default async function SubmitTypePage({
 
           {/* Submit */}
           <div className="pt-1">
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1.5 rounded-full text-white font-bold text-sm px-7 py-3 shadow-sm transition-opacity hover:opacity-90"
-              style={{ backgroundColor: accentColor }}
-            >
-              Submit {config.shortLabel} <ArrowRight className="h-4 w-4" />
-            </button>
+            <SubmitPendingButton label={config.shortLabel} accentColor={accentColor} />
             <p className="text-xs text-muted-foreground leading-relaxed mt-3 max-w-md">
               Our editorial team reads every submission. We may not feature everything, but we appreciate your participation in the {pageMarket.regionLabel} community.
             </p>
           </div>
 
-        </form>
+        </GuardedSubmitForm>
       </section>
     </main>
   )

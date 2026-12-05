@@ -270,7 +270,7 @@ export const SUBMISSION_TYPES: SubmissionTypeConfig[] = [
     nomineeContact:     'required',
     nomineeContactRole: 'guardian',  // student is a minor — we email the parent
     photoLabel: "Student Photos",
-    photoRequired: true,
+    photoRequired: false,
     photoUpload:   true,
     photoMaxCount: 4,
     photoHint: "Add up to 4 photos — school portrait, team shot, activity photos, or with their family. We'll save high-res copies for print and web-optimized copies for the website.",
@@ -322,7 +322,7 @@ export const SUBMISSION_TYPES: SubmissionTypeConfig[] = [
     estimatedTime: '2 minutes',
     nomineeContact: 'self',  // parent IS the legal contact for the minor child
     photoLabel: "Child's Birthday Photo",
-    photoRequired: true,
+    photoRequired: false,
     photoHint: 'A cute photo of the birthday child — party, portrait, or candid. Email to photos@riverregionparents.com with the child\'s name and birthday date.',
     publications: ['rrp', 'mbp', 'aop', 'esp', 'gpp'],
     fields: [

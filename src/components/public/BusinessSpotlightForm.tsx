@@ -25,7 +25,9 @@ export function BusinessSpotlightForm() {
   const [step, setStep]       = useState<Step>('info')
   const [submitting, setSubmitting] = useState(false)
   const [article, setArticle] = useState<string | null>(null)
+  const [error, setError] = useState('')
   const fileRef = useRef<HTMLInputElement>(null)
+  const lock = useRef(false)
 
   const [info, setInfo] = useState({
     businessName: '', contactName: '', email: '', phone: '', website: '',
@@ -55,6 +57,9 @@ export function BusinessSpotlightForm() {
   }
 
   const handleSubmit = async () => {
+    if (lock.current) return
+    lock.current = true
+    setError('')
     setStep('submitting')
     setSubmitting(true)
     try {
@@ -63,13 +68,22 @@ export function BusinessSpotlightForm() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ info, answers }),
       })
-      const data = await res.json()
+      const data = await res.json().catch(() => ({})) as { article?: string | null; success?: boolean; error?: string; id?: string }
+      if (!res.ok || data.success !== true || !data.id) {
+        setError(data.error || 'Sorry — we couldn\'t save your submission. Please try again.')
+        setStep('review')
+        lock.current = false
+        return
+      }
       setArticle(data.article ?? null)
       setStep('done')
     } catch {
-      setStep('done')
+      setError('Sorry — we couldn\'t save your submission. Please try again.')
+      setStep('review')
+      lock.current = false
+    } finally {
+      setSubmitting(false)
     }
-    setSubmitting(false)
   }
 
   const infoComplete = info.businessName && info.contactName && info.email && info.phone
@@ -247,8 +261,10 @@ export function BusinessSpotlightForm() {
         </ul>
       </div>
 
-      <button onClick={handleSubmit}
-        className="w-full flex items-center justify-center gap-2 py-3.5 text-base font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 transition-colors shadow-lg shadow-blue-200">
+      {error && <p role="alert" className="text-sm text-red-800 bg-red-50 border border-red-200 rounded-xl px-3 py-2">{error}</p>}
+
+      <button onClick={handleSubmit} disabled={submitting}
+        className="w-full flex items-center justify-center gap-2 py-3.5 text-base font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 transition-colors shadow-lg shadow-blue-200 disabled:opacity-60">
         Submit Business Spotlight <ChevronRight size={18} />
       </button>
     </div>

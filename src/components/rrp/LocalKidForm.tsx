@@ -1,9 +1,10 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useBrandCopy, type BrandCopy } from '@/components/BrandCopyProvider'
 import { RefreshCw, CheckCircle2 } from 'lucide-react'
 import { RRPFormShell, rrpInput, rrpLabel, rrpTa } from './RRPFormShell'
+import { claimSubmit, postJsonForm, releaseSubmit } from '@/lib/submissions/public-form-client'
 
 export function LocalKidForm() {
   const { displayName: brandName, regionPhrase, towns } = useBrandCopy()
@@ -14,33 +15,38 @@ export function LocalKidForm() {
   })
   const [submitting, setSubmitting] = useState(false)
   const [done, setDone] = useState(false)
+  const [error, setError] = useState('')
+  const lock = useRef(false)
 
   const set = (k: string) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm(f => ({ ...f, [k]: e.target.value }))
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (!claimSubmit(lock)) return
+    setError('')
     setSubmitting(true)
     try {
-      await fetch('/api/submissions', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          formType: 'local-kid',
-          name:  form.nominatorName,
-          email: form.email,
-          formData: {
-            kid_name:       form.kidName,
-            age:            form.age,
-            school:         form.school,
-            neighborhood:   form.neighborhood,
-            activity:       form.activity,
-            what_they_do:   form.whatTheyDo,
-            why_remarkable: form.whyRemarkable,
-            nominator_name: form.nominatorName,
-          },
-        }),
+      const result = await postJsonForm('/api/submissions', {
+        formType: 'local-kid',
+        name:  form.nominatorName,
+        email: form.email,
+        formData: {
+          kid_name:       form.kidName,
+          age:            form.age,
+          school:         form.school,
+          neighborhood:   form.neighborhood,
+          activity:       form.activity,
+          what_they_do:   form.whatTheyDo,
+          why_remarkable: form.whyRemarkable,
+          nominator_name: form.nominatorName,
+        },
       })
+      if (!result.ok) {
+        setError(result.error)
+        releaseSubmit(lock)
+        return
+      }
       setDone(true)
     } finally { setSubmitting(false) }
   }
@@ -88,6 +94,8 @@ export function LocalKidForm() {
           <div><label className={rrpLabel}>Your Name *</label><input required value={form.nominatorName} onChange={set('nominatorName')} className={rrpInput} placeholder="Parent, teacher, coach…" /></div>
           <div><label className={rrpLabel}>Email *</label><input required type="email" value={form.email} onChange={set('email')} className={rrpInput} placeholder="For follow-up only" /></div>
         </div>
+
+        {error && <p role="alert" className="text-sm text-red-800 bg-red-50 border border-red-200 rounded-xl px-3 py-2">{error}</p>}
 
         <button type="submit" disabled={submitting || !form.kidName || !form.activity || !form.whatTheyDo || !form.whyRemarkable || !form.nominatorName || !form.email}
           className="w-full py-3 text-sm font-bold text-white bg-blue-600 rounded-xl hover:bg-blue-700 disabled:opacity-50 flex items-center justify-center gap-2">

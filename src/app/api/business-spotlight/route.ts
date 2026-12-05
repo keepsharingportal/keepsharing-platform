@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import Anthropic from '@anthropic-ai/sdk'
-import { createClient } from '@/lib/supabase/server'
+import { createAdminClient } from '@/lib/supabase/admin'
 
 const anthropic = new Anthropic({
   apiKey: process.env.ANTHROPIC_API_KEY ?? '',
@@ -66,37 +66,55 @@ Write the article now:`
 
     const article = message.content[0].type === 'text' ? message.content[0].text : ''
 
-    // Store in Supabase content queue
-    try {
-      const supabase = await createClient()
-      await supabase.from('business_spotlights').insert({
-        business_name: info.businessName,
-        contact_name:  info.contactName,
-        email:         info.email,
-        phone:         info.phone,
-        website:       info.website ?? null,
-        answers:       answers,
-        article_draft: article,
-        status:        'pending_review',
-        publication:   'RRP',
-        submitted_at:  new Date().toISOString(),
-      })
+    // Service role for both writes. The spotlight insert is allowed for
+    // anon, but notifications has no anon policy — that insert was rejected
+    // by RLS and the error was discarded, so staff never saw the queue item.
+    // A public insert policy on notifications would let anyone write the
+    // staff inbox. The key stays on the server. Success requires both ids.
+    if (!process.env.NEXT_PUBLIC_SUPABASE_URL || !process.env.SUPABASE_SERVICE_ROLE_KEY) {
+      console.error('[business-spotlight] SUPABASE_SERVICE_ROLE_KEY is not configured')
+      return NextResponse.json({ error: 'Sorry — we couldn\'t save your submission. Please try again.', article: null, success: false }, { status: 500 })
+    }
 
-      // Add to content queue
-      await supabase.from('notifications').insert({
-        type:    'business_spotlight_submitted',
-        title:   `Business Spotlight ready for review — ${info.businessName}`,
-        body:    `AI article draft generated · ${info.contactName} · ${info.email}`,
-        urgency: 'incoming',
-        publication: 'RRP',
-        metadata: { businessName: info.businessName, email: info.email },
-      })
-    } catch { /* DB non-blocking */ }
+    const admin = createAdminClient()
+    const { data: spotlight, error: spotErr } = await admin.from('business_spotlights').insert({
+      business_name: info.businessName,
+      contact_name:  info.contactName,
+      email:         info.email,
+      phone:         info.phone,
+      website:       info.website ?? null,
+      answers:       answers,
+      article_draft: article,
+      status:        'pending_review',
+      publication:   'RRP',
+      submitted_at:  new Date().toISOString(),
+    }).select('id').maybeSingle()
 
-    return NextResponse.json({ article, success: true })
+    if (spotErr || !spotlight?.id) {
+      console.error('[business-spotlight] insert failed:', spotErr?.message ?? 'no id returned')
+      return NextResponse.json({ error: 'Sorry — we couldn\'t save your submission. Please try again.', article: null, success: false }, { status: 500 })
+    }
+
+    const { data: note, error: noteErr } = await admin.from('notifications').insert({
+      type:    'business_spotlight_submitted',
+      title:   `Business Spotlight ready for review — ${info.businessName}`,
+      body:    `AI article draft generated · ${info.contactName} · ${info.email}`,
+      urgency: 'incoming',
+      publication: 'RRP',
+      metadata: { businessName: info.businessName, email: info.email, spotlightId: spotlight.id },
+    }).select('id').maybeSingle()
+
+    if (noteErr || !note?.id) {
+      console.error('[business-spotlight] notification insert failed:', noteErr?.message ?? 'no id returned')
+      const { error: rollbackErr } = await admin.from('business_spotlights').delete().eq('id', spotlight.id)
+      if (rollbackErr) console.error('[business-spotlight] could not roll back spotlight:', rollbackErr.message)
+      return NextResponse.json({ error: 'Sorry — we couldn\'t save your submission. Please try again.', article: null, success: false }, { status: 500 })
+    }
+
+    return NextResponse.json({ article, success: true, id: spotlight.id })
   } catch (err: unknown) {
     const msg = err instanceof Error ? err.message : String(err)
     console.error('Business spotlight API error:', msg)
-    return NextResponse.json({ error: msg, article: null }, { status: 500 })
+    return NextResponse.json({ error: 'Sorry — we couldn\'t save your submission. Please try again.', article: null, success: false }, { status: 500 })
   }
 }
