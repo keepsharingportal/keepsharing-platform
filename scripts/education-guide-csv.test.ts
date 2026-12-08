@@ -99,19 +99,12 @@ assert.deepEqual(flagsForSubmission({
   interest: null,
 }, false), ['advertorial_change'])
 
-const goodLead = parseLead({
-  contactName: 'Glynn Lott',
-  email: 'Glott@Example.com',
-  interests: ['featured_listing', 'not_sure'],
-  title: 'Headmaster',
-})
+const goodLead = parseLead({ contactName: 'Glynn Lott', email: 'Glott@Example.com' })
 assert.ok(!('error' in goodLead))
 if (!('error' in goodLead)) assert.equal(goodLead.lead.email, 'glott@example.com')
-const shortName = parseLead({ contactName: 'A', email: 'a@b.com', interests: ['featured_listing'] })
-assert.ok('error' in shortName && shortName.error === 'Add your name.')
-const badEmail = parseLead({ contactName: 'Ann Lee', email: 'not-an-email', interests: ['display_ad'] })
+const shortName = parseLead({ contactName: 'A', email: 'a@b.com' })
+assert.ok('error' in shortName && shortName.error === 'Add your full name.')
+const badEmail = parseLead({ contactName: 'Ann Lee', email: 'not-an-email' })
 assert.ok('error' in badEmail && badEmail.error === 'Add a real email address.')
-const noInterest = parseLead({ contactName: 'Ann Lee', email: 'ann@school.edu', interests: [] })
-assert.ok('error' in noInterest && noInterest.error === 'Choose at least one option.')
 
 console.log('education guide csv tests passed')

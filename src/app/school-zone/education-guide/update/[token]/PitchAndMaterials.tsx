@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { LEAD_INTERESTS, type LeadInterest, type SalesPitch } from '@/lib/education-guide/materials'
+import type { SalesPitch } from '@/lib/education-guide/materials'
 import type { MaterialDecision } from '@/lib/education-guide/materials'
 
 export interface MaterialChoice {
@@ -29,11 +29,7 @@ export function SalesPitchLayer({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [name, setName] = useState('')
-  const [title, setTitle] = useState('')
   const [email, setEmail] = useState('')
-  const [phone, setPhone] = useState('')
-  const [notes, setNotes] = useState('')
-  const [interests, setInterests] = useState<LeadInterest[]>([])
 
   useEffect(() => {
     if (sessionStorage.getItem(`edu-guide-pitch:${token}`) === '1') {
@@ -48,10 +44,6 @@ export function SalesPitchLayer({
     setOpen(false)
   }
 
-  function toggle(id: LeadInterest) {
-    setInterests(prev => prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id])
-  }
-
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     e.stopPropagation()
@@ -63,7 +55,7 @@ export function SalesPitchLayer({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           token,
-          lead: { contactName: name, title, email, phone, interests, notes },
+          lead: { contactName: name, email },
         }),
       })
       const data = await res.json().catch(() => ({}))
@@ -80,56 +72,34 @@ export function SalesPitchLayer({
   return (
     <>
       {open && (
-        <div className="fixed inset-0 z-40 flex items-end justify-center p-3 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="edu-pitch-title">
+        <div className="fixed inset-0 z-40 flex items-center justify-center p-3 sm:p-4" role="dialog" aria-modal="true" aria-labelledby="edu-pitch-title">
           <button type="button" className="absolute inset-0 bg-foreground/40" aria-label="Dismiss" onClick={dismiss} />
-          <div className="relative flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-xl">
+          <div className="relative w-full max-w-md overflow-hidden rounded-2xl border border-border bg-card shadow-xl">
             <PitchGraphic url={pitch.graphicUrl} />
-            <div className="overflow-y-auto p-5 sm:p-6">
+            <div className="px-4 py-3 sm:px-5 sm:py-4">
               {thanks ? (
                 <div>
-                  <h2 id="edu-pitch-title" className="text-xl font-bold text-foreground">Thank you</h2>
-                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">We have your information and will reach out with options. You can go back to updating the listing.</p>
-                  <button type="button" className="mt-4 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground" onClick={dismiss}>Back to the form</button>
+                  <h2 id="edu-pitch-title" className="text-lg font-bold text-foreground">Thank you</h2>
+                  <p className="mt-1.5 text-sm leading-snug text-muted-foreground">We have your information and will reach out with options.</p>
+                  <button type="button" className="mt-3 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground" onClick={dismiss}>Back to the form</button>
                 </div>
               ) : (
-                <form onSubmit={submit} className="space-y-3">
-                  <h2 id="edu-pitch-title" className="text-xl font-bold leading-snug text-foreground">{pitch.headline}</h2>
-                  <p className="text-sm leading-relaxed text-muted-foreground">{pitch.body}</p>
-                  <label className="block text-sm font-medium">Your name
-                    <input required value={name} onChange={e => setName(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
-                  </label>
-                  <label className="block text-sm font-medium">Title or role
-                    <input value={title} onChange={e => setTitle(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+                <form onSubmit={submit} className="space-y-2">
+                  <h2 id="edu-pitch-title" className="text-lg font-bold leading-snug text-foreground sm:text-xl">{pitch.headline}</h2>
+                  <p className="text-[13px] leading-snug text-muted-foreground sm:text-sm">{pitch.body}</p>
+                  <label className="block text-sm font-medium">Full name
+                    <input required autoComplete="name" value={name} onChange={e => setName(e.target.value)} className="mt-0.5 w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm" />
                   </label>
                   <label className="block text-sm font-medium">School
-                    <input readOnly value={schoolName} className="mt-1 w-full rounded-lg border border-border bg-muted px-3 py-2 text-sm" />
+                    <input readOnly value={schoolName} className="mt-0.5 w-full rounded-lg border border-border bg-muted px-3 py-1.5 text-sm" />
                   </label>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <label className="block text-sm font-medium">Email
-                      <input required type="email" value={email} onChange={e => setEmail(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
-                    </label>
-                    <label className="block text-sm font-medium">Phone
-                      <input type="tel" value={phone} onChange={e => setPhone(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
-                    </label>
-                  </div>
-                  <fieldset>
-                    <legend className="text-sm font-medium">What are you interested in?</legend>
-                    <div className="mt-2 space-y-1.5">
-                      {LEAD_INTERESTS.map(item => (
-                        <label key={item.id} className="flex items-center gap-2 text-sm">
-                          <input type="checkbox" checked={interests.includes(item.id)} onChange={() => toggle(item.id)} />
-                          {item.label}
-                        </label>
-                      ))}
-                    </div>
-                  </fieldset>
-                  <label className="block text-sm font-medium">Notes
-                    <textarea value={notes} onChange={e => setNotes(e.target.value)} className="mt-1 min-h-16 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+                  <label className="block text-sm font-medium">Email
+                    <input required type="email" autoComplete="email" value={email} onChange={e => setEmail(e.target.value)} className="mt-0.5 w-full rounded-lg border border-border bg-background px-3 py-1.5 text-sm" />
                   </label>
                   {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
                   <div className="flex flex-wrap gap-2 pt-1">
                     <button type="submit" disabled={busy} className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60">
-                      {busy ? 'Sending…' : 'Send my info'}
+                      {busy ? 'Sending…' : 'Yes, I want to be a VIP'}
                     </button>
                     <button type="button" className="rounded-full border border-border px-4 py-2 text-sm font-semibold" onClick={dismiss}>Not now</button>
                   </div>
@@ -151,14 +121,14 @@ export function SalesPitchLayer({
 
 function PitchGraphic({ url }: { url: string | null }) {
   if (url) {
-    // eslint-disable-next-line @next/next/no-img-element -- publisher-supplied graphic URL, not a storage object we optimize
-    return <img src={url} alt="" className="h-36 w-full object-cover sm:h-44" />
+    // object-top object-right keeps the VIP badge in frame when cover crops the photo.
+    // eslint-disable-next-line @next/next/no-img-element -- publisher graphic, served from this site or a brand URL
+    return <img src={url} alt="" className="h-32 w-full rounded-t-2xl object-cover object-[right_top] sm:h-40" />
   }
   return (
-    <div className="relative h-36 w-full overflow-hidden bg-[#1a2744] sm:h-44" aria-hidden="true">
-      <div className="absolute -right-6 -top-10 h-40 w-40 rounded-full bg-[#ef6442]" />
-      <div className="absolute bottom-5 left-6 h-1 w-24 bg-[#d4a847]" />
-      <div className="absolute bottom-8 left-6 h-10 w-10 rounded-md border-2 border-white/80" />
+    <div className="relative h-32 w-full overflow-hidden rounded-t-2xl bg-[#1a2744] sm:h-40" aria-hidden="true">
+      <div className="absolute -right-6 -top-8 h-28 w-28 rounded-full bg-[#ef6442]" />
+      <div className="absolute bottom-4 left-5 h-1 w-16 bg-[#d4a847]" />
     </div>
   )
 }

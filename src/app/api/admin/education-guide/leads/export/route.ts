@@ -2,7 +2,6 @@ import { NextRequest, NextResponse } from 'next/server'
 import { requireAdmin } from '@/lib/admin/auth'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { ALL_MARKETS_SLUG, isKnownMarket } from '@/lib/markets'
-import { interestLabel } from '@/lib/education-guide/materials'
 
 export const runtime = 'nodejs'
 
@@ -25,16 +24,14 @@ export async function GET(req: NextRequest) {
     const supabase = createAdminClient()
     const { data, error } = await supabase
       .from('education_guide_leads')
-      .select('school_name, contact_name, title, email, phone, interests, notes, created_at')
+      .select('school_name, contact_name, email, created_at')
       .eq('market', market)
       .order('created_at', { ascending: false })
     if (error) return NextResponse.json({ error: error.message }, { status: 500 })
-    const lines = ['school,contact,title,email,phone,interests,notes,date']
+    const lines = ['school,contact,email,date']
     for (const row of data ?? []) {
-      const interests = Array.isArray(row.interests) ? (row.interests as string[]).map(interestLabel).join('; ') : ''
       lines.push([
-        row.school_name, row.contact_name, row.title ?? '', row.email, row.phone ?? '',
-        interests, row.notes ?? '', row.created_at,
+        row.school_name, row.contact_name, row.email, row.created_at,
       ].map(value => cell(String(value ?? ''))).join(','))
     }
     return new NextResponse(lines.join('\r\n') + '\r\n', {

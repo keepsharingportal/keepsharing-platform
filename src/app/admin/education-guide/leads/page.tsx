@@ -1,7 +1,6 @@
 import Link from 'next/link'
 import { marketsToQuery, requireAdmin } from '@/lib/admin/auth'
 import { createAdminClient } from '@/lib/supabase/admin'
-import { interestLabel } from '@/lib/education-guide/materials'
 
 export const dynamic = 'force-dynamic'
 export const metadata = { title: 'Education Guide leads — Admin' }
@@ -11,11 +10,7 @@ interface LeadRow {
   market: string
   school_name: string
   contact_name: string
-  title: string | null
   email: string
-  phone: string | null
-  interests: string[] | null
-  notes: string | null
   created_at: string
 }
 
@@ -25,7 +20,7 @@ export default async function EducationGuideLeadsPage() {
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from('education_guide_leads')
-    .select('id, market, school_name, contact_name, title, email, phone, interests, notes, created_at')
+    .select('id, market, school_name, contact_name, email, created_at')
     .in('market', markets)
     .order('created_at', { ascending: false })
   const leads = (data ?? []) as LeadRow[]
@@ -35,7 +30,7 @@ export default async function EducationGuideLeadsPage() {
       <div className="border-b border-portal-border bg-white px-6 py-4">
         <Link href="/admin/education-guide" className="text-[11px] font-semibold text-portal-sub hover:underline">Education Guide</Link>
         <h1 className="text-[18px] font-bold text-portal-text">Advertising leads</h1>
-        <p className="mt-1 text-[12px] text-portal-sub">Schools that asked to hear about VIP placement. No prices are collected here.</p>
+        <p className="mt-1 text-[12px] text-portal-sub">Schools that asked to be a VIP. No prices are collected here.</p>
         <div className="mt-3">
           {ctx.viewingAll ? (
             <span className="text-[12px] text-portal-sub">Pick one brand in the switcher to export.</span>
@@ -53,25 +48,21 @@ export default async function EducationGuideLeadsPage() {
         )}
         {!error && (
           <div className="overflow-x-auto rounded-lg border border-portal-border bg-white">
-            <table className="w-full min-w-[760px] text-left text-[13px]">
+            <table className="w-full min-w-[640px] text-left text-[13px]">
               <thead className="border-b border-portal-border text-[11px] uppercase tracking-wide text-portal-sub">
                 <tr>
                   <th className="px-3 py-2 font-semibold">School</th>
                   <th className="px-3 py-2 font-semibold">Contact</th>
                   <th className="px-3 py-2 font-semibold">Email</th>
-                  <th className="px-3 py-2 font-semibold">Phone</th>
-                  <th className="px-3 py-2 font-semibold">Interests</th>
                   <th className="px-3 py-2 font-semibold">Date</th>
                 </tr>
               </thead>
               <tbody>
                 {leads.map(lead => (
-                  <tr key={lead.id} className="border-b border-portal-border align-top last:border-0">
+                  <tr key={lead.id} className="border-b border-portal-border last:border-0">
                     <td className="px-3 py-2 font-semibold text-portal-text">{lead.school_name}</td>
-                    <td className="px-3 py-2">{lead.contact_name}{lead.title ? <span className="block text-[11px] text-portal-sub">{lead.title}</span> : null}</td>
+                    <td className="px-3 py-2">{lead.contact_name}</td>
                     <td className="px-3 py-2"><a className="text-portal-blue underline" href={`mailto:${lead.email}`}>{lead.email}</a></td>
-                    <td className="px-3 py-2">{lead.phone ?? ''}</td>
-                    <td className="px-3 py-2">{(lead.interests ?? []).map(interestLabel).join(', ')}{lead.notes ? <span className="block text-[11px] text-portal-sub">{lead.notes}</span> : null}</td>
                     <td className="px-3 py-2 text-portal-sub">{new Date(lead.created_at).toLocaleString()}</td>
                   </tr>
                 ))}

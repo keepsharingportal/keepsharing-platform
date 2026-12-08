@@ -3,7 +3,7 @@ import { marketsToQuery, requireAdmin } from '@/lib/admin/auth'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { publicUrl } from '@/lib/markets'
 import { OUTREACH_LABEL, type OutreachStatus } from '@/lib/education-guide/constants'
-import { FLAG_LABEL, interestLabel, type ReviewFlag } from '@/lib/education-guide/materials'
+import { FLAG_LABEL, type ReviewFlag } from '@/lib/education-guide/materials'
 import { updatePath } from '@/lib/education-guide/records'
 import { CopyLinkButton } from './CopyLinkButton'
 
@@ -36,14 +36,6 @@ export default async function EducationGuideAdminPage() {
     .from('education_guide_profiles')
     .select('listing_id, market, outreach_status, duplicate_note, update_token, review_flags, public_data, listing:guide_listings!inner(listing_tier, is_published)')
     .in('market', markets)
-  const ids = ((data ?? []) as Array<{ listing_id: string }>).map(row => row.listing_id)
-  const leadRes = ids.length === 0
-    ? { data: [] as Array<{ listing_id: string; interests: string[] }> }
-    : await supabase.from('education_guide_leads').select('listing_id, interests').in('listing_id', ids)
-  const interestsByListing = new Map<string, string[]>()
-  for (const lead of (leadRes.data ?? []) as Array<{ listing_id: string; interests: string[] | null }>) {
-    interestsByListing.set(lead.listing_id, lead.interests ?? [])
-  }
 
   return (
     <div className="flex-1 overflow-y-auto bg-portal-bg">
@@ -99,9 +91,6 @@ export default async function EducationGuideAdminPage() {
                               {(row.review_flags ?? []).map(flag => (
                                 <span key={flag} className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-900">
                                   {FLAG_LABEL[flag as ReviewFlag] ?? flag}
-                                  {flag === 'advertising_lead' && (interestsByListing.get(row.listing_id) ?? []).length > 0
-                                    ? `: ${(interestsByListing.get(row.listing_id) ?? []).map(interestLabel).join(', ')}`
-                                    : ''}
                                 </span>
                               ))}
                             </p>

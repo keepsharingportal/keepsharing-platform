@@ -3,7 +3,7 @@ import { Resend } from 'resend'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { checkRateLimit } from '@/lib/rate-limit'
 import { brandSender } from '@/lib/email/brand-sender'
-import { interestLabel, parseLead } from '@/lib/education-guide/materials'
+import { parseLead } from '@/lib/education-guide/materials'
 import { fixtureEnabled, loadProfileByToken } from '@/lib/education-guide/records'
 
 export const runtime = 'nodejs'
@@ -35,11 +35,7 @@ export async function POST(req: NextRequest) {
     market: profile.market,
     school_name: profile.content.name,
     contact_name: lead.contactName,
-    title: lead.title,
     email: lead.email,
-    phone: lead.phone,
-    interests: lead.interests,
-    notes: lead.notes,
   }).select('id, created_at').maybeSingle()
 
   if (error?.code === '23505') {
@@ -53,20 +49,18 @@ export async function POST(req: NextRequest) {
   const flags = Array.from(new Set([...(profile.reviewFlags ?? []), 'advertising_lead']))
   await supabase.from('education_guide_profiles').update({ review_flags: flags }).eq('listing_id', profile.listingId)
 
-  const interestText = lead.interests.map(interestLabel).join(', ')
   const { error: noteErr } = await supabase.from('notifications').insert({
     type: 'education_guide_lead',
     title: `Education Guide advertising lead — ${profile.content.name}`,
-    body: `${lead.contactName} · ${lead.email} · ${interestText}`,
+    body: `${lead.contactName} · ${lead.email}`,
     urgency: 'incoming',
     publication: profile.market.toUpperCase(),
     metadata: {
       leadId: created.id,
       listingId: profile.listingId,
       school: profile.content.name,
+      contactName: lead.contactName,
       email: lead.email,
-      phone: lead.phone,
-      interests: lead.interests,
     },
   })
   if (noteErr) console.error('[education-guide] lead notification', noteErr.message)
@@ -84,12 +78,9 @@ export async function POST(req: NextRequest) {
         replyTo: lead.email,
         subject: `Education Guide lead: ${profile.content.name}`,
         html: `<div style="font-family:Arial,sans-serif;max-width:600px;color:#0f172a;">
-          <p style="margin:0 0 8px;"><strong>${escapeHtml(profile.content.name)}</strong> left an advertising lead.</p>
-          <p style="margin:0 0 6px;">Contact: ${escapeHtml(lead.contactName)}${lead.title ? ` · ${escapeHtml(lead.title)}` : ''}</p>
+          <p style="margin:0 0 8px;"><strong>${escapeHtml(profile.content.name)}</strong> wants to be a VIP school.</p>
+          <p style="margin:0 0 6px;">Name: ${escapeHtml(lead.contactName)}</p>
           <p style="margin:0 0 6px;">Email: <a href="mailto:${escapeHtml(lead.email)}">${escapeHtml(lead.email)}</a></p>
-          ${lead.phone ? `<p style="margin:0 0 6px;">Phone: ${escapeHtml(lead.phone)}</p>` : ''}
-          <p style="margin:0 0 6px;">Interests: ${escapeHtml(interestText)}</p>
-          ${lead.notes ? `<p style="margin:12px 0 0;white-space:pre-wrap;">${escapeHtml(lead.notes)}</p>` : ''}
         </div>`,
       })
       emailSent = true

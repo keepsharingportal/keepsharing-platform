@@ -7,9 +7,9 @@
 -- public submissions do. One row per school email; a second submit from
 -- the same address is the same lead, not a second one.
 --
--- River Region's pitch is the approved wording. The neutral row is for
--- every other brand and does not name River Region. graphicUrl is empty
--- until a publisher pastes the final image.
+-- River Region's pitch is the approved wording and points at the photo
+-- in the repo. Another brand overrides graphicUrl, headline, and body
+-- on its own guide_type_copy row. The neutral row does not name River Region.
 
 BEGIN;
 
@@ -19,11 +19,7 @@ CREATE TABLE IF NOT EXISTS public.education_guide_leads (
   market        text NOT NULL,
   school_name   text NOT NULL,
   contact_name  text NOT NULL,
-  title         text,
   email         text NOT NULL,
-  phone         text,
-  interests     text[] NOT NULL,
-  notes         text,
   created_at    timestamptz NOT NULL DEFAULT now()
 );
 
@@ -44,7 +40,7 @@ COMMENT ON TABLE public.education_guide_leads IS
 -- Approved River Region wording. No placeholder marker.
 UPDATE public.guide_type_copy
    SET sales_pitch = jsonb_build_object(
-     'graphicUrl', '',
+     'graphicUrl', '/images/education-guide/vip-popup.jpg',
      'headline', 'Make Your School a VIP in the Education Issue and Private School Guide',
      'body', 'Every January, River Region parents start the big decision about where their child will learn next year, and they use our Education Issue to choose which schools to visit. VIP schools stand out with their logo, a photo and open house dates up front, plus the option of a full-page story told in their own words. Leave your info and we''ll reach out with options.',
      'callout', 'VIP schools are seen first when families choose where to visit. Leave your info and we''ll reach out with options.'

@@ -49,9 +49,12 @@ export const NEUTRAL_BODY = 'Every January, local parents start the big decision
 
 export const PITCH_CALLOUT = 'VIP schools are seen first when families choose where to visit. Leave your info and we\'ll reach out with options.'
 
+/** Default graphic. A brand overrides it with sales_pitch.graphicUrl. */
+export const VIP_GRAPHIC_PATH = '/images/education-guide/vip-popup.jpg'
+
 export function fallbackPitch(market: string): SalesPitch {
   return {
-    graphicUrl: null,
+    graphicUrl: market === 'rrp' ? VIP_GRAPHIC_PATH : null,
     headline: RRP_HEADLINE,
     body: market === 'rrp' ? RRP_BODY : NEUTRAL_BODY,
     callout: PITCH_CALLOUT,
@@ -69,28 +72,9 @@ export function pitchFromStored(raw: unknown): SalesPitch | null {
   return { graphicUrl: str('graphicUrl'), headline, body, callout }
 }
 
-export const LEAD_INTERESTS = [
-  { id: 'featured_listing', label: 'Featured listing' },
-  { id: 'full_page_advertorial', label: 'Full-page advertorial' },
-  { id: 'display_ad', label: 'Display ad' },
-  { id: 'not_sure', label: 'Not sure — show me options' },
-] as const
-
-export type LeadInterest = typeof LEAD_INTERESTS[number]['id']
-
-const INTEREST_IDS = new Set<string>(LEAD_INTERESTS.map(item => item.id))
-
-export function interestLabel(id: string): string {
-  return LEAD_INTERESTS.find(item => item.id === id)?.label ?? id
-}
-
 export interface EducationLeadInput {
   contactName: string
-  title: string | null
   email: string
-  phone: string | null
-  interests: LeadInterest[]
-  notes: string | null
 }
 
 export function parseLead(raw: unknown): { lead: EducationLeadInput } | { error: string } {
@@ -98,15 +82,9 @@ export function parseLead(raw: unknown): { lead: EducationLeadInput } | { error:
   const o = raw as Record<string, unknown>
   const contactName = typeof o.contactName === 'string' ? o.contactName.trim() : ''
   const email = typeof o.email === 'string' ? o.email.trim().toLowerCase() : ''
-  const title = typeof o.title === 'string' && o.title.trim() ? o.title.trim().slice(0, 120) : null
-  const phone = typeof o.phone === 'string' && o.phone.trim() ? o.phone.trim().slice(0, 40) : null
-  const notes = typeof o.notes === 'string' && o.notes.trim() ? o.notes.trim().slice(0, 2000) : null
-  if (contactName.length < 2) return { error: 'Add your name.' }
+  if (contactName.length < 2) return { error: 'Add your full name.' }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: 'Add a real email address.' }
-  if (!Array.isArray(o.interests)) return { error: 'Choose at least one option.' }
-  const interests = [...new Set(o.interests.filter((id): id is LeadInterest => typeof id === 'string' && INTEREST_IDS.has(id)))]
-  if (interests.length === 0) return { error: 'Choose at least one option.' }
-  return { lead: { contactName: contactName.slice(0, 120), title, email, phone, interests, notes } }
+  return { lead: { contactName: contactName.slice(0, 120), email } }
 }
 
 function clip(value: unknown, max: number): string | null {
