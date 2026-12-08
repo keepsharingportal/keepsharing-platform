@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server'
+import { Resend } from 'resend'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { checkRateLimit } from '@/lib/rate-limit'
+import { brandSender } from '@/lib/email/brand-sender'
+import { publicUrl } from '@/lib/markets'
 import { flagsForSubmission, replacementPrefix } from '@/lib/education-guide/materials'
 import { readSchoolUpdate } from '@/lib/education-guide/progress'
 import { allowedSchoolImages, fixtureEnabled, loadProfileByToken, missingEducationColumn } from '@/lib/education-guide/records'
+import { submitAlert } from '@/lib/education-guide/submit-alert'
 
 export const runtime = 'nodejs'
 
@@ -52,7 +56,7 @@ export async function POST(req: NextRequest) {
   if (!profile.ad) update.extras.ad = null
   if (!profile.advertorialFile && !profile.advertorialUrl) update.extras.advertorial = null
   const flags = flagsForSubmission(update.extras, profile.tier !== 'basic')
-  const { error } = await supabase.from('education_guide_submissions').insert({
+  const { data: created, error } = await supabase.from('education_guide_submissions').insert({
     listing_id: profile.listingId,
     market: profile.market,
     status: 'pending',
@@ -65,13 +69,13 @@ export async function POST(req: NextRequest) {
     },
     submitted_by_name: update.contact.name,
     submitted_by_email: update.contact.email,
-  })
-  if (error) {
-    console.error('[education-guide] submit', error.message)
+  }).select('id, submitted_at').maybeSingle()
+  if (error || !created) {
+    console.error('[education-guide] submit', error?.message ?? 'no row')
     return NextResponse.json({ error: 'The update could not be saved. Try again.' }, { status: 500 })
   }
 
-  const submittedAt = new Date().toISOString()
+  const submittedAt = created.submitted_at ?? new Date().toISOString()
   const saved = await supabase.from('education_guide_profiles').update({
     outreach_status: 'submitted',
     review_flags: flags,
@@ -91,5 +95,36 @@ export async function POST(req: NextRequest) {
     console.error('[education-guide] submit profile', saved.error.message)
   }
 
-  return NextResponse.json({ ok: true })
+  const alert = submitAlert({
+    schoolName: update.content.name,
+    listingId: profile.listingId,
+    market: profile.market,
+    contact: update.contact,
+    submittedAt,
+    reviewUrl: publicUrl(`/admin/education-guide/${profile.listingId}`, profile.market),
+  })
+  const { error: noteErr } = await supabase.from('notifications').insert(alert.notification)
+  if (noteErr) console.error('[education-guide] submit notification', noteErr.message)
+
+  let emailSent = false
+  const apiKey = process.env.RESEND_API_KEY
+  if (!apiKey) {
+    console.error('[education-guide] submission saved but email not sent — RESEND_API_KEY is not set')
+  } else {
+    try {
+      const from = brandSender(profile.market, process.env.SUBMISSIONS_FROM_EMAIL).from
+      await new Resend(apiKey).emails.send({
+        from,
+        to: [alert.email.to],
+        replyTo: alert.email.replyTo,
+        subject: alert.email.subject,
+        html: alert.email.html,
+      })
+      emailSent = true
+    } catch (err) {
+      console.error('[education-guide] submit email', err instanceof Error ? err.message : err)
+    }
+  }
+
+  return NextResponse.json({ ok: true, emailSent })
 }
