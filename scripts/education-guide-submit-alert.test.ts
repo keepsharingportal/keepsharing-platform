@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { publicUrl } from '../src/lib/markets'
+import { deliverPublisherEmail, validReplyTo } from '../src/lib/education-guide/resend-result'
 import { SUBMIT_ALERT_TO, formatSubmittedAt, submitAlert } from '../src/lib/education-guide/submit-alert'
 
 const reviewUrl = publicUrl('/admin/education-guide/listing-1', 'rrp')
@@ -68,5 +69,63 @@ const submit = readFileSync('src/app/api/education-guide/submit/route.ts', 'utf8
 const failedSave = submit.indexOf('The update could not be saved')
 const alertCall = submit.indexOf('submitAlert(')
 assert.ok(failedSave > 0 && alertCall > failedSave, 'the alert runs only after the submission is saved')
+assert.match(submit, /deliverPublisherEmail/)
+assert.doesNotMatch(submit, /emailSent = true/)
 
-console.log('education guide submit alert tests passed')
+assert.equal(validReplyTo('glott@maconeast.net'), 'glott@maconeast.net')
+assert.equal(validReplyTo('  glott@maconeast.net  '), 'glott@maconeast.net')
+assert.equal(validReplyTo('not-an-email'), undefined)
+assert.equal(validReplyTo('a@b.com, c@d.com'), undefined)
+assert.equal(validReplyTo(null), undefined)
+
+async function checkDelivery() {
+const logs: string[] = []
+const log = {
+  error: (...args: unknown[]) => { logs.push(args.map(String).join(' ')) },
+  info: (...args: unknown[]) => { logs.push(args.map(String).join(' ')) },
+}
+
+const sent = await deliverPublisherEmail({
+  label: 'submit',
+  replyTo: 'not an email',
+  log,
+  send: async replyTo => {
+    assert.equal(replyTo, undefined)
+    return { data: { id: 'email_123' }, error: null }
+  },
+})
+assert.equal(sent, true)
+assert.match(logs.at(-1) ?? '', /submit email sent email_123/)
+
+logs.length = 0
+const calls: Array<string | undefined> = []
+const failed = await deliverPublisherEmail({
+  label: 'submit',
+  replyTo: 'glott@maconeast.net',
+  log,
+  send: async replyTo => {
+    calls.push(replyTo)
+    return { data: null, error: { name: 'validation_error', statusCode: 422, message: 'Invalid reply_to address' } }
+  },
+})
+assert.equal(failed, false)
+assert.deepEqual(calls, ['glott@maconeast.net', undefined])
+assert.match(logs.at(-1) ?? '', /submit email failed validation_error 422 Invalid reply_to address/)
+
+logs.length = 0
+const quiet = await deliverPublisherEmail({
+  label: 'lead',
+  replyTo: 'glott@maconeast.net',
+  log,
+  send: async () => ({ data: null, error: { name: 'application_error', statusCode: 403, message: 'The domain is not verified' } }),
+})
+assert.equal(quiet, false)
+assert.match(logs[0] ?? '', /lead email failed application_error 403 The domain is not verified/)
+}
+
+checkDelivery().then(() => {
+  console.log('education guide submit alert tests passed')
+}).catch(err => {
+  console.error(err)
+  process.exit(1)
+})

@@ -5,6 +5,7 @@ import { checkRateLimit } from '@/lib/rate-limit'
 import { brandSender } from '@/lib/email/brand-sender'
 import { parseLead } from '@/lib/education-guide/materials'
 import { fixtureEnabled, loadProfileByToken } from '@/lib/education-guide/records'
+import { deliverPublisherEmail } from '@/lib/education-guide/resend-result'
 
 export const runtime = 'nodejs'
 
@@ -72,20 +73,26 @@ export async function POST(req: NextRequest) {
   } else {
     try {
       const from = brandSender(profile.market, process.env.SUBMISSIONS_FROM_EMAIL).from
-      await new Resend(apiKey).emails.send({
-        from,
-        to: [JASON],
-        replyTo: lead.email,
-        subject: `Education Guide lead: ${profile.content.name}`,
-        html: `<div style="font-family:Arial,sans-serif;max-width:600px;color:#0f172a;">
+      const subject = `Education Guide lead: ${profile.content.name}`
+      const html = `<div style="font-family:Arial,sans-serif;max-width:600px;color:#0f172a;">
           <p style="margin:0 0 8px;"><strong>${escapeHtml(profile.content.name)}</strong> wants to be a VIP school.</p>
           <p style="margin:0 0 6px;">Name: ${escapeHtml(lead.contactName)}</p>
           <p style="margin:0 0 6px;">Email: <a href="mailto:${escapeHtml(lead.email)}">${escapeHtml(lead.email)}</a></p>
-        </div>`,
+        </div>`
+      const resend = new Resend(apiKey)
+      emailSent = await deliverPublisherEmail({
+        label: 'lead',
+        replyTo: lead.email,
+        send: replyTo => resend.emails.send({
+          from,
+          to: [JASON],
+          ...(replyTo ? { replyTo } : {}),
+          subject,
+          html,
+        }),
       })
-      emailSent = true
     } catch (err) {
-      console.error('[education-guide] lead email', err instanceof Error ? err.message : err)
+      console.error('[education-guide] lead email failed', err instanceof Error ? err.name : 'Error', undefined, err instanceof Error ? err.message : err)
     }
   }
 

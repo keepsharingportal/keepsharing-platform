@@ -7,6 +7,7 @@ import { publicUrl } from '@/lib/markets'
 import { flagsForSubmission, replacementPrefix } from '@/lib/education-guide/materials'
 import { readSchoolUpdate } from '@/lib/education-guide/progress'
 import { allowedSchoolImages, fixtureEnabled, loadProfileByToken, missingEducationColumn } from '@/lib/education-guide/records'
+import { deliverPublisherEmail } from '@/lib/education-guide/resend-result'
 import { submitAlert } from '@/lib/education-guide/submit-alert'
 
 export const runtime = 'nodejs'
@@ -113,16 +114,20 @@ export async function POST(req: NextRequest) {
   } else {
     try {
       const from = brandSender(profile.market, process.env.SUBMISSIONS_FROM_EMAIL).from
-      await new Resend(apiKey).emails.send({
-        from,
-        to: [alert.email.to],
+      const resend = new Resend(apiKey)
+      emailSent = await deliverPublisherEmail({
+        label: 'submit',
         replyTo: alert.email.replyTo,
-        subject: alert.email.subject,
-        html: alert.email.html,
+        send: replyTo => resend.emails.send({
+          from,
+          to: [alert.email.to],
+          ...(replyTo ? { replyTo } : {}),
+          subject: alert.email.subject,
+          html: alert.email.html,
+        }),
       })
-      emailSent = true
     } catch (err) {
-      console.error('[education-guide] submit email', err instanceof Error ? err.message : err)
+      console.error('[education-guide] submit email failed', err instanceof Error ? err.name : 'Error', undefined, err instanceof Error ? err.message : err)
     }
   }
 
