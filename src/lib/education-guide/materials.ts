@@ -42,12 +42,12 @@ export interface SalesPitch {
 
 export const RRP_HEADLINE = 'Make Your School a VIP in the Education Issue and Private School Guide'
 
-export const RRP_BODY = 'Every January, River Region parents start the big decision about where their child will learn next year, and they use our Education Issue to choose which schools to visit. VIP schools stand out with their logo, a photo and open house dates up front, plus the option of a full-page story told in their own words. Leave your info and we\'ll reach out with options.'
+export const RRP_BODY = 'Advertise in the January issue and make sure your school gets the attention of families. Fill out the form and we\'ll send you the details.'
 
-/** Other brands. Same offer, no River Region wording. */
-export const NEUTRAL_BODY = 'Every January, local parents start the big decision about where their child will learn next year, and they use our Education Issue to choose which schools to visit. VIP schools stand out with their logo, a photo and open house dates up front, plus the option of a full-page story told in their own words. Leave your info and we\'ll reach out with options.'
+/** Other brands use the same body and callout. The headline stays the VIP line. */
+export const NEUTRAL_BODY = RRP_BODY
 
-export const PITCH_CALLOUT = 'VIP schools are seen first when families choose where to visit. Leave your info and we\'ll reach out with options.'
+export const PITCH_CALLOUT = RRP_BODY
 
 /** Default graphic. A brand overrides it with sales_pitch.graphicUrl. */
 export const VIP_GRAPHIC_PATH = '/images/education-guide/vip-popup.jpg'

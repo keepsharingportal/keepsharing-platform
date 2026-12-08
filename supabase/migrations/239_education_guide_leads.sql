@@ -42,8 +42,8 @@ UPDATE public.guide_type_copy
    SET sales_pitch = jsonb_build_object(
      'graphicUrl', '/images/education-guide/vip-popup.jpg',
      'headline', 'Make Your School a VIP in the Education Issue and Private School Guide',
-     'body', 'Every January, River Region parents start the big decision about where their child will learn next year, and they use our Education Issue to choose which schools to visit. VIP schools stand out with their logo, a photo and open house dates up front, plus the option of a full-page story told in their own words. Leave your info and we''ll reach out with options.',
-     'callout', 'VIP schools are seen first when families choose where to visit. Leave your info and we''ll reach out with options.'
+     'body', 'Advertise in the January issue and make sure your school gets the attention of families. Fill out the form and we''ll send you the details.',
+     'callout', 'Advertise in the January issue and make sure your school gets the attention of families. Fill out the form and we''ll send you the details.'
    )
  WHERE guide_type_slug = 'education-guide'
    AND market = 'rrp';
@@ -52,8 +52,8 @@ UPDATE public.guide_type_copy
    SET sales_pitch = jsonb_build_object(
      'graphicUrl', '',
      'headline', 'Make Your School a VIP in the Education Issue and Private School Guide',
-     'body', 'Every January, local parents start the big decision about where their child will learn next year, and they use our Education Issue to choose which schools to visit. VIP schools stand out with their logo, a photo and open house dates up front, plus the option of a full-page story told in their own words. Leave your info and we''ll reach out with options.',
-     'callout', 'VIP schools are seen first when families choose where to visit. Leave your info and we''ll reach out with options.'
+     'body', 'Advertise in the January issue and make sure your school gets the attention of families. Fill out the form and we''ll send you the details.',
+     'callout', 'Advertise in the January issue and make sure your school gets the attention of families. Fill out the form and we''ll send you the details.'
    )
  WHERE guide_type_slug = 'education-guide'
    AND market = '*';
