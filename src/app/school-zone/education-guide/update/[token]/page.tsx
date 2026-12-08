@@ -4,7 +4,8 @@ import { PublicFooter } from '@/components/PublicFooter'
 import { loadBrand } from '@/lib/brands'
 import { chromeForBrand } from '@/lib/brands'
 import { MARKETS } from '@/lib/markets'
-import { loadProfileByToken, loadSalesPitch } from '@/lib/education-guide/records'
+import { loadProfileByToken, loadSalesPitch, markProfileOpened } from '@/lib/education-guide/records'
+import { chooseEditSource, EMPTY_CONTACT } from '@/lib/education-guide/progress'
 import { UpdateForm } from './UpdateForm'
 
 export const dynamic = 'force-dynamic'
@@ -43,6 +44,24 @@ export default async function EducationGuideUpdatePage({ params }: { params: Pro
   })
   const contact = chrome.contactEmailEditorial ?? chrome.contactEmail
   const pitch = await loadSalesPitch(profile.market)
+  await markProfileOpened(profile.listingId)
+  const source = chooseEditSource({
+    draftSavedAt: profile.draftSavedAt,
+    lastSubmittedAt: profile.lastSubmittedAt,
+    hasPending: Boolean(profile.pending),
+  })
+  const editing = source === 'draft' ? profile.draft : null
+  const pending = source === 'pending' ? profile.pending : null
+  const extras = editing?.extras ?? pending?.extras
+  const materialChoice = (kind: 'ad' | 'advertorial') => {
+    const response = extras?.[kind]
+    return {
+      decision: response?.decision ?? 'approve' as const,
+      note: response?.note ?? '',
+      replacementPath: response?.replacementPath ?? null,
+      replacementName: response?.replacementName ?? null,
+    }
+  }
 
   return (
     <>
@@ -52,8 +71,11 @@ export default async function EducationGuideUpdatePage({ params }: { params: Pro
           token={token}
           brandName={market.displayName}
           contactEmail={contact}
-          initial={profile.pending?.payload ?? profile.content}
-          admissions={profile.pending?.admissions ?? profile.admissions}
+          initial={editing?.content ?? pending?.payload ?? profile.content}
+          admissions={editing?.admissions ?? pending?.admissions ?? profile.admissions}
+          contactPerson={editing?.contact ?? pending?.contact ?? profile.contact ?? EMPTY_CONTACT}
+          adChoiceInitial={materialChoice('ad')}
+          advertorialChoiceInitial={materialChoice('advertorial')}
           pitch={pitch}
           ad={profile.ad}
           advertorialFile={profile.advertorialFile}

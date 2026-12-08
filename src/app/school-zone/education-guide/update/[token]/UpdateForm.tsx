@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { EDUCATION_CATEGORY_ORDER, PHOTO_MAX_COUNT } from '@/lib/education-guide/constants'
 import type { SalesPitch } from '@/lib/education-guide/materials'
 import type { EducationContent, OpenHouse, PrivateContact } from '@/lib/education-guide/model'
+import type { FormContact } from '@/lib/education-guide/progress'
 import { CurrentMaterials, SalesPitchLayer, type MaterialChoice } from './PitchAndMaterials'
 
 interface Props {
@@ -12,6 +13,9 @@ interface Props {
   contactEmail: string | null
   initial: EducationContent
   admissions: PrivateContact
+  contactPerson: FormContact
+  adChoiceInitial: MaterialChoice
+  advertorialChoiceInitial: MaterialChoice
   pitch: SalesPitch
   ad: { name: string; mime: string } | null
   advertorialFile: { name: string; mime: string } | null
@@ -21,17 +25,15 @@ interface Props {
 const inputCls = 'mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground'
 const labelCls = 'block text-sm font-medium text-foreground'
 
-const approveAsIs: MaterialChoice = { decision: 'approve', note: '', replacementPath: null, replacementName: null }
-
-export function UpdateForm({ token, brandName, contactEmail, initial, admissions, pitch, ad, advertorialFile, advertorialUrl }: Props) {
+export function UpdateForm({ token, brandName, contactEmail, initial, admissions, contactPerson, adChoiceInitial, advertorialChoiceInitial, pitch, ad, advertorialFile, advertorialUrl }: Props) {
   const [content, setContent] = useState<EducationContent>(initial)
   const [privateContact, setPrivateContact] = useState<PrivateContact>(admissions)
-  const [submittedByName, setSubmittedByName] = useState('')
-  const [submittedByEmail, setSubmittedByEmail] = useState('')
-  const [adChoice, setAdChoice] = useState<MaterialChoice>(approveAsIs)
-  const [advertorialChoice, setAdvertorialChoice] = useState<MaterialChoice>(approveAsIs)
-  const [busy, setBusy] = useState(false)
+  const [person, setPerson] = useState<FormContact>(contactPerson)
+  const [adChoice, setAdChoice] = useState<MaterialChoice>(adChoiceInitial)
+  const [advertorialChoice, setAdvertorialChoice] = useState<MaterialChoice>(advertorialChoiceInitial)
+  const [busy, setBusy] = useState<'save' | 'submit' | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [savedAt, setSavedAt] = useState<string | null>(null)
   const [done, setDone] = useState(false)
   const [uploading, setUploading] = useState<'logo' | 'photo' | null>(null)
 
@@ -64,25 +66,48 @@ export function UpdateForm({ token, brandName, contactEmail, initial, admissions
     set('openHouses', content.openHouses.map((house, i) => i === index ? { ...house, ...patch } : house))
   }
 
+  function payload() {
+    return {
+      token,
+      content: { ...content, openHouses: content.openHouses.filter(h => h.date) },
+      admissions: privateContact,
+      contact: person,
+      materials: {
+        ad: ad ? adChoice : null,
+        advertorial: (advertorialFile || advertorialUrl) ? advertorialChoice : null,
+      },
+    }
+  }
+
+  async function saveDraft() {
+    setBusy('save')
+    setError(null)
+    try {
+      const res = await fetch('/api/education-guide/draft', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload()),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setError(typeof data.error === 'string' ? data.error : 'The draft could not be saved.')
+        return
+      }
+      setSavedAt(typeof data.savedAt === 'string' ? data.savedAt : new Date().toISOString())
+    } finally {
+      setBusy(null)
+    }
+  }
+
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
-    setBusy(true)
+    setBusy('submit')
     setError(null)
     try {
       const res = await fetch('/api/education-guide/submit', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          token,
-          content: { ...content, openHouses: content.openHouses.filter(h => h.date) },
-          admissions: privateContact,
-          submittedByName,
-          submittedByEmail,
-          materials: {
-            ad: ad ? adChoice : null,
-            advertorial: (advertorialFile || advertorialUrl) ? advertorialChoice : null,
-          },
-        }),
+        body: JSON.stringify(payload()),
       })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) {
@@ -91,7 +116,7 @@ export function UpdateForm({ token, brandName, contactEmail, initial, admissions
       }
       setDone(true)
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
   }
 
@@ -118,7 +143,7 @@ export function UpdateForm({ token, brandName, contactEmail, initial, admissions
         <h1 className="mt-1 text-3xl font-bold text-foreground">Update your Education Guide listing</h1>
         <p className="mt-3 text-sm leading-relaxed text-muted-foreground">
           Last year&apos;s information is filled in. Change anything that is out of date and add what is missing.
-          Nothing you send is published until {brandName} reviews it.
+          Save and finish later keeps your work on this private link. Nothing is published until you submit and {brandName} reviews it.
         </p>
       </header>
 
@@ -307,22 +332,39 @@ export function UpdateForm({ token, brandName, contactEmail, initial, admissions
       </fieldset>
 
       <fieldset className="space-y-4 rounded-2xl border border-border bg-card p-5">
-        <legend className="px-1 text-base font-semibold">Who is sending this</legend>
+        <legend className="px-1 text-base font-semibold">Who is filling this out</legend>
+        <p className="text-xs text-muted-foreground">The magazine uses this to reach you. Your name and email are required when you submit. Title and phone are optional. A saved draft can leave them blank.</p>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <label className={labelCls}>Your name
-            <input className={inputCls} required value={submittedByName} onChange={e => setSubmittedByName(e.target.value)} />
+            <input className={inputCls} required autoComplete="name" value={person.name ?? ''} onChange={e => setPerson(p => ({ ...p, name: e.target.value || null }))} />
+          </label>
+          <label className={labelCls}>Title
+            <input className={inputCls} autoComplete="organization-title" value={person.title ?? ''} onChange={e => setPerson(p => ({ ...p, title: e.target.value || null }))} />
           </label>
           <label className={labelCls}>Your email
-            <input className={inputCls} required type="email" value={submittedByEmail} onChange={e => setSubmittedByEmail(e.target.value)} />
+            <input className={inputCls} required type="email" autoComplete="email" value={person.email ?? ''} onChange={e => setPerson(p => ({ ...p, email: e.target.value || null }))} />
+          </label>
+          <label className={labelCls}>Your phone
+            <input className={inputCls} type="tel" autoComplete="tel" value={person.phone ?? ''} onChange={e => setPerson(p => ({ ...p, phone: e.target.value || null }))} />
           </label>
         </div>
       </fieldset>
 
       {error && <p className="rounded-lg border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800" role="alert">{error}</p>}
+      {savedAt && !error && (
+        <p className="rounded-lg border border-border bg-card px-3 py-2 text-sm text-foreground" role="status">
+          Saved. Come back to this same link whenever you are ready. Nothing is submitted until you choose Submit.
+        </p>
+      )}
 
-      <button type="submit" disabled={busy || uploading !== null} className="w-full rounded-xl bg-primary px-4 py-3 text-base font-semibold text-primary-foreground disabled:opacity-60">
-        {busy ? 'Sending…' : 'Submit update for review'}
-      </button>
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <button type="button" disabled={busy !== null || uploading !== null} onClick={saveDraft} className="rounded-xl border border-border bg-card px-4 py-3 text-base font-semibold text-foreground disabled:opacity-60">
+          {busy === 'save' ? 'Saving…' : 'Save and finish later'}
+        </button>
+        <button type="submit" disabled={busy !== null || uploading !== null} className="rounded-xl bg-primary px-4 py-3 text-base font-semibold text-primary-foreground disabled:opacity-60 sm:ml-auto">
+          {busy === 'submit' ? 'Sending…' : 'Submit'}
+        </button>
+      </div>
       {contactEmail && (
         <p className="text-center text-xs text-muted-foreground">
           Questions? Email <a className="underline" href={`mailto:${contactEmail}`}>{contactEmail}</a>.

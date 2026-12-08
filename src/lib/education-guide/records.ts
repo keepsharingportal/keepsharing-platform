@@ -9,6 +9,7 @@ import {
 import type { EducationContent, EducationSchool, PrivateContact } from './model'
 import { asTier, contentFromStored } from './model'
 import { extrasFromPayload, fallbackPitch, pitchFromStored, type SalesPitch, type SubmissionExtras } from './materials'
+import { draftFromPayload, EMPTY_CONTACT, parseFormContact, type FormContact, type SchoolUpdate } from './progress'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseEducationCsv } from './csv'
@@ -53,11 +54,17 @@ export interface ProfileRecord {
   reviewFlags: string[]
   displayOrder: number
   published: boolean
+  openedAt: string | null
+  draftSavedAt: string | null
+  lastSubmittedAt: string | null
+  contact: FormContact
+  draft: SchoolUpdate | null
   pending: {
     id: string
     payload: EducationContent
     admissions: PrivateContact
     extras: SubmissionExtras
+    contact: FormContact
     submittedByName: string
     submittedByEmail: string
     submittedAt: string
@@ -92,6 +99,14 @@ interface ProfileRow {
   current_advertorial_path?: string | null
   current_advertorial_url?: string | null
   review_flags?: string[] | null
+  opened_at?: string | null
+  draft_saved_at?: string | null
+  draft_payload?: unknown
+  contact_name?: string | null
+  contact_title?: string | null
+  contact_email?: string | null
+  contact_phone?: string | null
+  last_submitted_at?: string | null
   listing: ListingEmbed | ListingEmbed[] | null
 }
 
@@ -146,6 +161,16 @@ const ADMIN_COLUMNS = `
   ${LISTING_EMBED}
 `
 
+/** Added in migration 240. Missing until that file is applied by hand. */
+const DRAFT_COLUMNS = `
+  opened_at, draft_saved_at, draft_payload,
+  contact_name, contact_title, contact_email, contact_phone, last_submitted_at
+`
+
+export function missingEducationColumn(message: string | undefined): boolean {
+  return Boolean(message && /does not exist|schema cache/i.test(message))
+}
+
 function profileRecord(row: ProfileRow, token: string, pending: ProfileRecord['pending']): ProfileRecord {
   const school = schoolFromProfile(row, true)
   const ad = row.current_ad_path && row.current_ad_name
@@ -169,6 +194,16 @@ function profileRecord(row: ProfileRow, token: string, pending: ProfileRecord['p
     reviewFlags: row.review_flags ?? [],
     displayOrder: school.displayOrder,
     published: school.published,
+    openedAt: row.opened_at ?? null,
+    draftSavedAt: row.draft_saved_at ?? null,
+    lastSubmittedAt: row.last_submitted_at ?? null,
+    contact: {
+      name: row.contact_name ?? null,
+      title: row.contact_title ?? null,
+      email: row.contact_email ?? null,
+      phone: row.contact_phone ?? null,
+    },
+    draft: draftFromPayload(row.draft_payload, school.name, school.category),
     pending,
   }
 }
@@ -212,31 +247,57 @@ export async function loadProfileByToken(token: string): Promise<ProfileRecord |
       reviewFlags: [],
       displayOrder: school.displayOrder,
       published: false,
+      openedAt: null,
+      draftSavedAt: null,
+      lastSubmittedAt: null,
+      contact: EMPTY_CONTACT,
+      draft: null,
       pending: null,
     }
   }
   if (!token || token.length < 32) return null
-  const supabase = createAdminClient()
-  const { data, error } = await supabase
-    .from('education_guide_profiles')
-    .select(ADMIN_COLUMNS)
-    .eq('update_token', token)
-    .maybeSingle()
-  if (error || !data) return null
-  const row = data as unknown as ProfileRow
+  const row = await selectProfile('update_token', token)
+  if (!row) return null
   return profileRecord(row, token, await latestPending(row.listing_id))
 }
 
 export async function loadProfileById(listingId: string): Promise<ProfileRecord | null> {
+  const row = await selectProfile('listing_id', listingId)
+  if (!row) return null
+  return profileRecord(row, row.update_token ?? '', await latestPending(row.listing_id))
+}
+
+async function selectProfile(column: 'update_token' | 'listing_id', value: string): Promise<ProfileRow | null> {
   const supabase = createAdminClient()
-  const { data, error } = await supabase
+  const withDraft = await supabase
+    .from('education_guide_profiles')
+    .select(`${ADMIN_COLUMNS}, ${DRAFT_COLUMNS}`)
+    .eq(column, value)
+    .maybeSingle()
+  if (!withDraft.error && withDraft.data) return withDraft.data as unknown as ProfileRow
+  if (withDraft.error && !missingEducationColumn(withDraft.error.message)) return null
+  if (!withDraft.error && !withDraft.data) return null
+  const plain = await supabase
     .from('education_guide_profiles')
     .select(ADMIN_COLUMNS)
-    .eq('listing_id', listingId)
+    .eq(column, value)
     .maybeSingle()
-  if (error || !data) return null
-  const row = data as unknown as ProfileRow
-  return profileRecord(row, row.update_token ?? '', await latestPending(row.listing_id))
+  if (plain.error || !plain.data) return null
+  return plain.data as unknown as ProfileRow
+}
+
+/** First open only. A missing column (migration 240 not applied yet) does not break the link. */
+export async function markProfileOpened(listingId: string): Promise<void> {
+  if (fixtureEnabled()) return
+  const supabase = createAdminClient()
+  const { error } = await supabase
+    .from('education_guide_profiles')
+    .update({ opened_at: new Date().toISOString() })
+    .eq('listing_id', listingId)
+    .is('opened_at', null)
+  if (error && !missingEducationColumn(error.message)) {
+    console.error('[education-guide] opened', error.message)
+  }
 }
 
 async function latestPending(listingId: string): Promise<ProfileRecord['pending']> {
@@ -253,11 +314,19 @@ async function latestPending(listingId: string): Promise<ProfileRecord['pending'
   const raw = data.payload && typeof data.payload === 'object' ? data.payload as Record<string, unknown> : {}
   const admissions = raw.admissions && typeof raw.admissions === 'object' ? raw.admissions as Record<string, unknown> : {}
   const clip = (v: unknown) => typeof v === 'string' && v.trim() ? v : null
+  const parsedContact = parseFormContact(raw.contact, 'draft')
+  const contact = 'error' in parsedContact ? EMPTY_CONTACT : parsedContact.contact
   return {
     id: data.id as string,
     payload: contentFromStored(data.payload),
     admissions: { name: clip(admissions.name), email: clip(admissions.email), phone: clip(admissions.phone) },
     extras: extrasFromPayload(raw, ''),
+    contact: {
+      name: contact.name ?? (data.submitted_by_name as string),
+      title: contact.title,
+      email: contact.email ?? (data.submitted_by_email as string),
+      phone: contact.phone,
+    },
     submittedByName: data.submitted_by_name as string,
     submittedByEmail: data.submitted_by_email as string,
     submittedAt: data.submitted_at as string,
@@ -270,6 +339,27 @@ export function stateForMarket(market: string): string {
 
 export function updatePath(token: string): string {
   return `${EDUCATION_GUIDE_PATH}/update/${token}`
+}
+
+/** Image URLs this school is allowed to keep on a save. Anything else is rejected. */
+export function allowedSchoolImages(profile: ProfileRecord, rawContent: unknown): Set<string> {
+  const allowed = new Set<string>()
+  if (profile.content.logoUrl && imageUrlAllowed(profile.content.logoUrl)) allowed.add(profile.content.logoUrl)
+  for (const url of profile.content.photoUrls) if (imageUrlAllowed(url)) allowed.add(url)
+  const extras = [profile.draft?.content, profile.pending?.payload]
+  for (const content of extras) {
+    if (!content) continue
+    if (content.logoUrl && imageUrlAllowed(content.logoUrl)) allowed.add(content.logoUrl)
+    for (const url of content.photoUrls) if (imageUrlAllowed(url)) allowed.add(url)
+  }
+  if (rawContent && typeof rawContent === 'object') {
+    const c = rawContent as Record<string, unknown>
+    if (typeof c.logoUrl === 'string' && imageUrlAllowed(c.logoUrl)) allowed.add(c.logoUrl)
+    if (Array.isArray(c.photoUrls)) {
+      for (const url of c.photoUrls) if (typeof url === 'string' && imageUrlAllowed(url)) allowed.add(url)
+    }
+  }
+  return allowed
 }
 
 /** The brand's own pitch, then the neutral row, then the built-in wording. */
