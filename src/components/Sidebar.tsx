@@ -209,6 +209,8 @@ const NAV: NavItem[] = [
   { name: 'Onboarding Queue', href: '/admin/directories/onboarding',        icon: Sparkles },
   { name: 'Guide Editor',     href: '/admin/guides',                        icon: BookOpen },
   { name: 'Guide Imports',    href: '/admin/content/guide-listings-import', icon: Upload   },
+  { name: 'Education Guide',  href: '/admin/education-guide',               icon: GraduationCap },
+  { name: 'Guide Leads',      href: '/admin/education-guide/leads',         icon: Mail },
 
   // ── VERTICALS ───────────────────────────────────────────────────────────
   { section: 'VERTICALS' },

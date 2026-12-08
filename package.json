@@ -8,6 +8,7 @@
     "start": "next start",
     "lint": "eslint",
     "seed:family-guide": "npx tsx scripts/seed-family-guide-from-csv.ts",
+    "seed:education-guide": "npx tsx --env-file=.env.local scripts/seed-education-guide.ts",
     "import-articles": "npx tsx scripts/import-articles.ts",
     "import-guides": "npx tsx --env-file=.env.local scripts/import-guides.ts",
     "fetch-event-images": "npx tsx --env-file=.env.local scripts/fetch-event-images.ts",

@@ -1,0 +1,139 @@
+// Ad files, advertorial files, and the sales-pitch interest that ride
+// along on a school submission. None of this is public guide copy.
+
+export type MaterialDecision = 'approve' | 'changes'
+
+export interface MaterialResponse {
+  decision: MaterialDecision
+  note: string | null
+  replacementPath: string | null
+  replacementName: string | null
+}
+
+export interface PitchInterest {
+  interested: boolean
+  preferredContact: string | null
+}
+
+export interface SubmissionExtras {
+  ad: MaterialResponse | null
+  advertorial: MaterialResponse | null
+  interest: PitchInterest | null
+}
+
+export const REVIEW_FLAGS = ['ad_change', 'advertorial_change', 'interest_new', 'interest_upgrade', 'advertising_lead'] as const
+export type ReviewFlag = typeof REVIEW_FLAGS[number]
+
+export const FLAG_LABEL: Record<ReviewFlag, string> = {
+  ad_change: 'Ad change requested',
+  advertorial_change: 'Advertorial change requested',
+  interest_new: 'Interested in advertising',
+  interest_upgrade: 'Interested in an upgrade',
+  advertising_lead: 'Advertising lead',
+}
+
+export interface SalesPitch {
+  /** Full-width image. Empty means the on-brand graphic with no words in it. */
+  graphicUrl: string | null
+  headline: string
+  body: string
+  callout: string
+}
+
+export const RRP_HEADLINE = 'Make Your School a VIP in the Education Issue and Private School Guide'
+
+export const RRP_BODY = 'Advertise in the January issue and make sure your school gets the attention of families. Fill out the form and we\'ll send you the details.'
+
+/** Other brands use the same body and callout. The headline stays the VIP line. */
+export const NEUTRAL_BODY = RRP_BODY
+
+export const PITCH_CALLOUT = RRP_BODY
+
+/** Default graphic. A brand overrides it with sales_pitch.graphicUrl. */
+export const VIP_GRAPHIC_PATH = '/images/education-guide/vip-popup.jpg'
+
+export function fallbackPitch(market: string): SalesPitch {
+  return {
+    graphicUrl: market === 'rrp' ? VIP_GRAPHIC_PATH : null,
+    headline: RRP_HEADLINE,
+    body: market === 'rrp' ? RRP_BODY : NEUTRAL_BODY,
+    callout: PITCH_CALLOUT,
+  }
+}
+
+export function pitchFromStored(raw: unknown): SalesPitch | null {
+  if (!raw || typeof raw !== 'object') return null
+  const o = raw as Record<string, unknown>
+  const str = (k: string) => typeof o[k] === 'string' && (o[k] as string).trim() ? (o[k] as string).trim() : null
+  const headline = str('headline') ?? str('modalTitle')
+  const body = str('body') ?? str('modalBody')
+  const callout = str('callout')
+  if (!headline || !body || !callout) return null
+  return { graphicUrl: str('graphicUrl'), headline, body, callout }
+}
+
+export interface EducationLeadInput {
+  contactName: string
+  email: string
+}
+
+export function parseLead(raw: unknown): { lead: EducationLeadInput } | { error: string } {
+  if (!raw || typeof raw !== 'object') return { error: 'Missing lead' }
+  const o = raw as Record<string, unknown>
+  const contactName = typeof o.contactName === 'string' ? o.contactName.trim() : ''
+  const email = typeof o.email === 'string' ? o.email.trim().toLowerCase() : ''
+  if (contactName.length < 2) return { error: 'Add your full name.' }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: 'Add a real email address.' }
+  return { lead: { contactName: contactName.slice(0, 120), email } }
+}
+
+function clip(value: unknown, max: number): string | null {
+  if (typeof value !== 'string') return null
+  const v = value.trim()
+  return v ? v.slice(0, max) : null
+}
+
+export function materialFromRaw(raw: unknown, allowedPrefix: string): MaterialResponse | null {
+  if (!raw || typeof raw !== 'object') return null
+  const o = raw as Record<string, unknown>
+  const decision = o.decision === 'changes' ? 'changes' : o.decision === 'approve' ? 'approve' : null
+  if (!decision) return null
+  const path = clip(o.replacementPath, 300)
+  const safePath = path && path.startsWith(allowedPrefix) && !path.includes('..') ? path : null
+  return {
+    decision,
+    note: decision === 'changes' ? clip(o.note, 2000) : null,
+    replacementPath: decision === 'changes' ? safePath : null,
+    replacementName: decision === 'changes' ? clip(o.replacementName, 200) : null,
+  }
+}
+
+export function interestFromRaw(raw: unknown): PitchInterest | null {
+  if (!raw || typeof raw !== 'object') return null
+  const o = raw as Record<string, unknown>
+  if (o.interested !== true) return null
+  return { interested: true, preferredContact: clip(o.preferredContact, 200) }
+}
+
+export function extrasFromPayload(raw: unknown, allowedPrefix: string): SubmissionExtras {
+  const o = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
+  const materials = o.materials && typeof o.materials === 'object' ? o.materials as Record<string, unknown> : {}
+  return {
+    ad: materialFromRaw(materials.ad, allowedPrefix),
+    advertorial: materialFromRaw(materials.advertorial, allowedPrefix),
+    interest: interestFromRaw(o.interest),
+  }
+}
+
+/** Flags staff use to route the submission. Ad corrections are for the designer. */
+export function flagsForSubmission(extras: SubmissionExtras, isAdvertiser: boolean): ReviewFlag[] {
+  const flags: ReviewFlag[] = []
+  if (extras.ad?.decision === 'changes') flags.push('ad_change')
+  if (extras.advertorial?.decision === 'changes') flags.push('advertorial_change')
+  if (extras.interest?.interested) flags.push(isAdvertiser ? 'interest_upgrade' : 'interest_new')
+  return flags
+}
+
+export function replacementPrefix(market: string, listingId: string): string {
+  return `${market}/${listingId}/replacements/`
+}
