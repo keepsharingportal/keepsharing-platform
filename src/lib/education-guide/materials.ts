@@ -21,7 +21,7 @@ export interface SubmissionExtras {
   interest: PitchInterest | null
 }
 
-export const REVIEW_FLAGS = ['ad_change', 'advertorial_change', 'interest_new', 'interest_upgrade'] as const
+export const REVIEW_FLAGS = ['ad_change', 'advertorial_change', 'interest_new', 'interest_upgrade', 'advertising_lead'] as const
 export type ReviewFlag = typeof REVIEW_FLAGS[number]
 
 export const FLAG_LABEL: Record<ReviewFlag, string> = {
@@ -29,43 +29,84 @@ export const FLAG_LABEL: Record<ReviewFlag, string> = {
   advertorial_change: 'Advertorial change requested',
   interest_new: 'Interested in advertising',
   interest_upgrade: 'Interested in an upgrade',
+  advertising_lead: 'Advertising lead',
 }
 
 export interface SalesPitch {
-  modalTitle: string
-  modalBody: string
+  /** Full-width image. Empty means the on-brand graphic with no words in it. */
+  graphicUrl: string | null
+  headline: string
+  body: string
   callout: string
-  advertiserModalTitle: string
-  advertiserModalBody: string
-  advertiserCallout: string
 }
 
-/** Shown when a brand has not written its own pitch yet. Jason replaces this. */
-export const PLACEHOLDER_PITCH: SalesPitch = {
-  modalTitle: 'PLACEHOLDER — A bigger presence in the Education Guide',
-  modalBody: 'PLACEHOLDER — Your free listing is included. Schools that advertise can add a logo, a photo, a highlighted open house, featured placement in the section, and a web spotlight. A full-page advertorial is also available: you send the write-up and photos, and we lay it out, or you can supply the page. Jason will replace this wording.',
-  callout: 'PLACEHOLDER — Want a logo, photo, and featured placement? Tell us you are interested. No prices on this form.',
-  advertiserModalTitle: 'PLACEHOLDER — Renew or step up this year',
-  advertiserModalBody: 'PLACEHOLDER — You already have a paid presence. You can renew the enhanced listing (logo, photo, highlighted open house, featured placement, web spotlight) or add a full-page advertorial. Send the write-up and photos and we will lay it out, or supply the finished page. Jason will replace this wording.',
-  advertiserCallout: 'PLACEHOLDER — Ready to renew or add a full-page advertorial? Tell us you are interested. No prices on this form.',
+export const RRP_HEADLINE = 'Make Your School a VIP in the Education Issue and Private School Guide'
+
+export const RRP_BODY = 'Every January, River Region parents start the big decision about where their child will learn next year, and they use our Education Issue to choose which schools to visit. VIP schools stand out with their logo, a photo and open house dates up front, plus the option of a full-page story told in their own words. Leave your info and we\'ll reach out with options.'
+
+/** Other brands. Same offer, no River Region wording. */
+export const NEUTRAL_BODY = 'Every January, local parents start the big decision about where their child will learn next year, and they use our Education Issue to choose which schools to visit. VIP schools stand out with their logo, a photo and open house dates up front, plus the option of a full-page story told in their own words. Leave your info and we\'ll reach out with options.'
+
+export const PITCH_CALLOUT = 'VIP schools are seen first when families choose where to visit. Leave your info and we\'ll reach out with options.'
+
+export function fallbackPitch(market: string): SalesPitch {
+  return {
+    graphicUrl: null,
+    headline: RRP_HEADLINE,
+    body: market === 'rrp' ? RRP_BODY : NEUTRAL_BODY,
+    callout: PITCH_CALLOUT,
+  }
 }
 
 export function pitchFromStored(raw: unknown): SalesPitch | null {
   if (!raw || typeof raw !== 'object') return null
   const o = raw as Record<string, unknown>
-  const str = (k: string) => typeof o[k] === 'string' && o[k].trim() ? (o[k] as string).trim() : null
-  const modalTitle = str('modalTitle')
-  const modalBody = str('modalBody')
+  const str = (k: string) => typeof o[k] === 'string' && (o[k] as string).trim() ? (o[k] as string).trim() : null
+  const headline = str('headline') ?? str('modalTitle')
+  const body = str('body') ?? str('modalBody')
   const callout = str('callout')
-  if (!modalTitle || !modalBody || !callout) return null
-  return {
-    modalTitle,
-    modalBody,
-    callout,
-    advertiserModalTitle: str('advertiserModalTitle') ?? modalTitle,
-    advertiserModalBody: str('advertiserModalBody') ?? modalBody,
-    advertiserCallout: str('advertiserCallout') ?? callout,
-  }
+  if (!headline || !body || !callout) return null
+  return { graphicUrl: str('graphicUrl'), headline, body, callout }
+}
+
+export const LEAD_INTERESTS = [
+  { id: 'featured_listing', label: 'Featured listing' },
+  { id: 'full_page_advertorial', label: 'Full-page advertorial' },
+  { id: 'display_ad', label: 'Display ad' },
+  { id: 'not_sure', label: 'Not sure — show me options' },
+] as const
+
+export type LeadInterest = typeof LEAD_INTERESTS[number]['id']
+
+const INTEREST_IDS = new Set<string>(LEAD_INTERESTS.map(item => item.id))
+
+export function interestLabel(id: string): string {
+  return LEAD_INTERESTS.find(item => item.id === id)?.label ?? id
+}
+
+export interface EducationLeadInput {
+  contactName: string
+  title: string | null
+  email: string
+  phone: string | null
+  interests: LeadInterest[]
+  notes: string | null
+}
+
+export function parseLead(raw: unknown): { lead: EducationLeadInput } | { error: string } {
+  if (!raw || typeof raw !== 'object') return { error: 'Missing lead' }
+  const o = raw as Record<string, unknown>
+  const contactName = typeof o.contactName === 'string' ? o.contactName.trim() : ''
+  const email = typeof o.email === 'string' ? o.email.trim().toLowerCase() : ''
+  const title = typeof o.title === 'string' && o.title.trim() ? o.title.trim().slice(0, 120) : null
+  const phone = typeof o.phone === 'string' && o.phone.trim() ? o.phone.trim().slice(0, 40) : null
+  const notes = typeof o.notes === 'string' && o.notes.trim() ? o.notes.trim().slice(0, 2000) : null
+  if (contactName.length < 2) return { error: 'Add your name.' }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return { error: 'Add a real email address.' }
+  if (!Array.isArray(o.interests)) return { error: 'Choose at least one option.' }
+  const interests = [...new Set(o.interests.filter((id): id is LeadInterest => typeof id === 'string' && INTEREST_IDS.has(id)))]
+  if (interests.length === 0) return { error: 'Choose at least one option.' }
+  return { lead: { contactName: contactName.slice(0, 120), title, email, phone, interests, notes } }
 }
 
 function clip(value: unknown, max: number): string | null {

@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs'
 import assert from 'node:assert/strict'
 import { parseEducationCsv, toInDataCsv } from '../src/lib/education-guide/csv'
 import { filterSchools } from '../src/lib/education-guide/filter'
-import { flagsForSubmission } from '../src/lib/education-guide/materials'
+import { flagsForSubmission, parseLead } from '../src/lib/education-guide/materials'
 import { cleanMojibake } from '../src/lib/education-guide/text'
 import type { EducationSchool } from '../src/lib/education-guide/model'
 
@@ -98,5 +98,20 @@ assert.deepEqual(flagsForSubmission({
   advertorial: { decision: 'changes', note: 'New photos', replacementPath: null, replacementName: null },
   interest: null,
 }, false), ['advertorial_change'])
+
+const goodLead = parseLead({
+  contactName: 'Glynn Lott',
+  email: 'Glott@Example.com',
+  interests: ['featured_listing', 'not_sure'],
+  title: 'Headmaster',
+})
+assert.ok(!('error' in goodLead))
+if (!('error' in goodLead)) assert.equal(goodLead.lead.email, 'glott@example.com')
+const shortName = parseLead({ contactName: 'A', email: 'a@b.com', interests: ['featured_listing'] })
+assert.ok('error' in shortName && shortName.error === 'Add your name.')
+const badEmail = parseLead({ contactName: 'Ann Lee', email: 'not-an-email', interests: ['display_ad'] })
+assert.ok('error' in badEmail && badEmail.error === 'Add a real email address.')
+const noInterest = parseLead({ contactName: 'Ann Lee', email: 'ann@school.edu', interests: [] })
+assert.ok('error' in noInterest && noInterest.error === 'Choose at least one option.')
 
 console.log('education guide csv tests passed')

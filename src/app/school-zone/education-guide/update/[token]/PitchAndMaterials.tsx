@@ -1,7 +1,7 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import type { SalesPitch } from '@/lib/education-guide/materials'
+import { LEAD_INTERESTS, type LeadInterest, type SalesPitch } from '@/lib/education-guide/materials'
 import type { MaterialDecision } from '@/lib/education-guide/materials'
 
 export interface MaterialChoice {
@@ -16,23 +16,25 @@ interface FileInfo { name: string; mime: string }
 export function SalesPitchLayer({
   token,
   pitch,
-  advertiser,
-  interested,
-  contact,
-  onInterested,
-  onContact,
+  schoolName,
 }: {
   token: string
   pitch: SalesPitch
-  advertiser: boolean
-  interested: boolean
-  contact: string
-  onInterested: (value: boolean) => void
-  onContact: (value: string) => void
+  schoolName: string
 }) {
-  // Open in the first HTML so the pitch is visible without waiting on hydration.
-  // After hydration, a return visit in the same session stays closed.
+  // Open in the first HTML so the pop-up is visible without waiting on hydration.
+  // After hydration, a return visit in the same session stays closed until the callout reopens it.
   const [open, setOpen] = useState(true)
+  const [thanks, setThanks] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [name, setName] = useState('')
+  const [title, setTitle] = useState('')
+  const [email, setEmail] = useState('')
+  const [phone, setPhone] = useState('')
+  const [notes, setNotes] = useState('')
+  const [interests, setInterests] = useState<LeadInterest[]>([])
+
   useEffect(() => {
     if (sessionStorage.getItem(`edu-guide-pitch:${token}`) === '1') {
       // sessionStorage is not available while the server renders this component.
@@ -46,44 +48,118 @@ export function SalesPitchLayer({
     setOpen(false)
   }
 
-  const title = advertiser ? pitch.advertiserModalTitle : pitch.modalTitle
-  const body = advertiser ? pitch.advertiserModalBody : pitch.modalBody
-  const callout = advertiser ? pitch.advertiserCallout : pitch.callout
+  function toggle(id: LeadInterest) {
+    setInterests(prev => prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id])
+  }
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault()
+    e.stopPropagation()
+    setBusy(true)
+    setError(null)
+    try {
+      const res = await fetch('/api/education-guide/lead', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          token,
+          lead: { contactName: name, title, email, phone, interests, notes },
+        }),
+      })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setError(typeof data.error === 'string' ? data.error : 'We could not save that.')
+        return
+      }
+      setThanks(true)
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <>
       {open && (
-        <div className="fixed inset-0 z-40 flex items-end justify-center p-4 sm:items-center" role="dialog" aria-modal="true" aria-labelledby="edu-pitch-title">
+        <div className="fixed inset-0 z-40 flex items-end justify-center p-3 sm:items-center sm:p-4" role="dialog" aria-modal="true" aria-labelledby="edu-pitch-title">
           <button type="button" className="absolute inset-0 bg-foreground/40" aria-label="Dismiss" onClick={dismiss} />
-          <div className="relative w-full max-w-lg rounded-2xl border border-border bg-card p-6 shadow-xl">
-            <p className="text-[11px] font-bold uppercase tracking-widest text-primary">Education Guide</p>
-            <h2 id="edu-pitch-title" className="mt-1 text-xl font-bold text-foreground">{title}</h2>
-            <p className="mt-3 text-sm leading-relaxed text-muted-foreground">{body}</p>
-            <div className="mt-5 flex flex-wrap gap-2">
-              <button type="button" className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground" onClick={() => { onInterested(true); dismiss() }}>
-                I&apos;m interested
-              </button>
-              <button type="button" className="rounded-full border border-border px-4 py-2 text-sm font-semibold" onClick={dismiss}>
-                Not now
-              </button>
+          <div className="relative flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-border bg-card shadow-xl">
+            <PitchGraphic url={pitch.graphicUrl} />
+            <div className="overflow-y-auto p-5 sm:p-6">
+              {thanks ? (
+                <div>
+                  <h2 id="edu-pitch-title" className="text-xl font-bold text-foreground">Thank you</h2>
+                  <p className="mt-2 text-sm leading-relaxed text-muted-foreground">We have your information and will reach out with options. You can go back to updating the listing.</p>
+                  <button type="button" className="mt-4 rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground" onClick={dismiss}>Back to the form</button>
+                </div>
+              ) : (
+                <form onSubmit={submit} className="space-y-3">
+                  <h2 id="edu-pitch-title" className="text-xl font-bold leading-snug text-foreground">{pitch.headline}</h2>
+                  <p className="text-sm leading-relaxed text-muted-foreground">{pitch.body}</p>
+                  <label className="block text-sm font-medium">Your name
+                    <input required value={name} onChange={e => setName(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+                  </label>
+                  <label className="block text-sm font-medium">Title or role
+                    <input value={title} onChange={e => setTitle(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+                  </label>
+                  <label className="block text-sm font-medium">School
+                    <input readOnly value={schoolName} className="mt-1 w-full rounded-lg border border-border bg-muted px-3 py-2 text-sm" />
+                  </label>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                    <label className="block text-sm font-medium">Email
+                      <input required type="email" value={email} onChange={e => setEmail(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+                    </label>
+                    <label className="block text-sm font-medium">Phone
+                      <input type="tel" value={phone} onChange={e => setPhone(e.target.value)} className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+                    </label>
+                  </div>
+                  <fieldset>
+                    <legend className="text-sm font-medium">What are you interested in?</legend>
+                    <div className="mt-2 space-y-1.5">
+                      {LEAD_INTERESTS.map(item => (
+                        <label key={item.id} className="flex items-center gap-2 text-sm">
+                          <input type="checkbox" checked={interests.includes(item.id)} onChange={() => toggle(item.id)} />
+                          {item.label}
+                        </label>
+                      ))}
+                    </div>
+                  </fieldset>
+                  <label className="block text-sm font-medium">Notes
+                    <textarea value={notes} onChange={e => setNotes(e.target.value)} className="mt-1 min-h-16 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+                  </label>
+                  {error && <p className="text-sm text-red-700" role="alert">{error}</p>}
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <button type="submit" disabled={busy} className="rounded-full bg-primary px-4 py-2 text-sm font-semibold text-primary-foreground disabled:opacity-60">
+                      {busy ? 'Sending…' : 'Send my info'}
+                    </button>
+                    <button type="button" className="rounded-full border border-border px-4 py-2 text-sm font-semibold" onClick={dismiss}>Not now</button>
+                  </div>
+                </form>
+              )}
             </div>
           </div>
         </div>
       )}
       <aside className="rounded-2xl border border-primary/30 bg-primary/5 p-4">
-        <p className="text-sm leading-relaxed text-foreground">{callout}</p>
-        <label className="mt-3 flex items-center gap-2 text-sm font-semibold">
-          <input type="checkbox" checked={interested} onChange={e => onInterested(e.target.checked)} />
-          I&apos;m interested
-        </label>
-        {interested && (
-          <label className="mt-3 block text-sm">
-            Preferred contact (optional)
-            <input className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" value={contact} onChange={e => onContact(e.target.value)} placeholder="Name, email, or phone" />
-          </label>
-        )}
+        <p className="text-sm leading-relaxed text-foreground">{pitch.callout}</p>
+        <button type="button" className="mt-3 text-sm font-semibold text-primary" onClick={() => setOpen(true)}>
+          See VIP options
+        </button>
       </aside>
     </>
+  )
+}
+
+function PitchGraphic({ url }: { url: string | null }) {
+  if (url) {
+    // eslint-disable-next-line @next/next/no-img-element -- publisher-supplied graphic URL, not a storage object we optimize
+    return <img src={url} alt="" className="h-36 w-full object-cover sm:h-44" />
+  }
+  return (
+    <div className="relative h-36 w-full overflow-hidden bg-[#1a2744] sm:h-44" aria-hidden="true">
+      <div className="absolute -right-6 -top-10 h-40 w-40 rounded-full bg-[#ef6442]" />
+      <div className="absolute bottom-5 left-6 h-1 w-24 bg-[#d4a847]" />
+      <div className="absolute bottom-8 left-6 h-10 w-10 rounded-md border-2 border-white/80" />
+    </div>
   )
 }
 

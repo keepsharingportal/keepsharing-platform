@@ -8,7 +8,7 @@ import {
 } from './constants'
 import type { EducationContent, EducationSchool, PrivateContact } from './model'
 import { asTier, contentFromStored } from './model'
-import { extrasFromPayload, PLACEHOLDER_PITCH, pitchFromStored, type SalesPitch, type SubmissionExtras } from './materials'
+import { extrasFromPayload, fallbackPitch, pitchFromStored, type SalesPitch, type SubmissionExtras } from './materials'
 import { readFileSync } from 'node:fs'
 import path from 'node:path'
 import { parseEducationCsv } from './csv'
@@ -272,20 +272,21 @@ export function updatePath(token: string): string {
   return `${EDUCATION_GUIDE_PATH}/update/${token}`
 }
 
-/** Brand pitch, then the neutral row, then the placeholder Jason has not approved yet. */
+/** The brand's own pitch, then the neutral row, then the built-in wording. */
 export async function loadSalesPitch(market: string): Promise<SalesPitch> {
-  if (fixtureEnabled()) return PLACEHOLDER_PITCH
+  const fallback = fallbackPitch(market)
+  if (fixtureEnabled()) return fallback
   const supabase = createAdminClient()
   const { data, error } = await supabase
     .from('guide_type_copy')
     .select('market, sales_pitch')
     .eq('guide_type_slug', EDUCATION_GUIDE_TYPE)
     .in('market', [market, '*'])
-  if (error || !data) return PLACEHOLDER_PITCH
+  if (error || !data) return fallback
   const rows = data as Array<{ market: string; sales_pitch: unknown }>
   const own = pitchFromStored(rows.find(r => r.market === market)?.sales_pitch)
   if (own) return own
-  return pitchFromStored(rows.find(r => r.market === '*')?.sales_pitch) ?? PLACEHOLDER_PITCH
+  return pitchFromStored(rows.find(r => r.market === '*')?.sales_pitch) ?? fallback
 }
 
 let fixtureCache: EducationSchool[] | null = null

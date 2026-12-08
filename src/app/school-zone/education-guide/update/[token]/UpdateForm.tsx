@@ -1,7 +1,7 @@
 'use client'
 
 import { useState } from 'react'
-import { EDUCATION_CATEGORY_ORDER, PHOTO_MAX_COUNT, type EducationTier } from '@/lib/education-guide/constants'
+import { EDUCATION_CATEGORY_ORDER, PHOTO_MAX_COUNT } from '@/lib/education-guide/constants'
 import type { SalesPitch } from '@/lib/education-guide/materials'
 import type { EducationContent, OpenHouse, PrivateContact } from '@/lib/education-guide/model'
 import { CurrentMaterials, SalesPitchLayer, type MaterialChoice } from './PitchAndMaterials'
@@ -12,7 +12,6 @@ interface Props {
   contactEmail: string | null
   initial: EducationContent
   admissions: PrivateContact
-  tier: EducationTier
   pitch: SalesPitch
   ad: { name: string; mime: string } | null
   advertorialFile: { name: string; mime: string } | null
@@ -24,13 +23,11 @@ const labelCls = 'block text-sm font-medium text-foreground'
 
 const approveAsIs: MaterialChoice = { decision: 'approve', note: '', replacementPath: null, replacementName: null }
 
-export function UpdateForm({ token, brandName, contactEmail, initial, admissions, tier, pitch, ad, advertorialFile, advertorialUrl }: Props) {
+export function UpdateForm({ token, brandName, contactEmail, initial, admissions, pitch, ad, advertorialFile, advertorialUrl }: Props) {
   const [content, setContent] = useState<EducationContent>(initial)
   const [privateContact, setPrivateContact] = useState<PrivateContact>(admissions)
   const [submittedByName, setSubmittedByName] = useState('')
   const [submittedByEmail, setSubmittedByEmail] = useState('')
-  const [interested, setInterested] = useState(false)
-  const [preferredContact, setPreferredContact] = useState('')
   const [adChoice, setAdChoice] = useState<MaterialChoice>(approveAsIs)
   const [advertorialChoice, setAdvertorialChoice] = useState<MaterialChoice>(approveAsIs)
   const [busy, setBusy] = useState(false)
@@ -85,7 +82,6 @@ export function UpdateForm({ token, brandName, contactEmail, initial, admissions
             ad: ad ? adChoice : null,
             advertorial: (advertorialFile || advertorialUrl) ? advertorialChoice : null,
           },
-          interest: interested ? { interested: true, preferredContact: preferredContact || null } : null,
         }),
       })
       const data = await res.json().catch(() => ({}))
@@ -114,6 +110,8 @@ export function UpdateForm({ token, brandName, contactEmail, initial, admissions
   const sections = Array.from(new Set([content.category, ...EDUCATION_CATEGORY_ORDER]))
 
   return (
+    <div className="space-y-8">
+      <SalesPitchLayer token={token} pitch={pitch} schoolName={initial.name} />
     <form onSubmit={onSubmit} className="space-y-8">
       <header>
         <p className="text-sm font-semibold uppercase tracking-wide text-primary">{brandName}</p>
@@ -123,16 +121,6 @@ export function UpdateForm({ token, brandName, contactEmail, initial, admissions
           Nothing you send is published until {brandName} reviews it.
         </p>
       </header>
-
-      <SalesPitchLayer
-        token={token}
-        pitch={pitch}
-        advertiser={tier !== 'basic'}
-        interested={interested}
-        contact={preferredContact}
-        onInterested={setInterested}
-        onContact={setPreferredContact}
-      />
 
       <CurrentMaterials
         token={token}
@@ -341,6 +329,7 @@ export function UpdateForm({ token, brandName, contactEmail, initial, admissions
         </p>
       )}
     </form>
+    </div>
   )
 }
 

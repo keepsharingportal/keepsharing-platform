@@ -54,7 +54,6 @@ export default async function EducationGuideUpdatePage({ params }: { params: Pro
           contactEmail={contact}
           initial={profile.pending?.payload ?? profile.content}
           admissions={profile.pending?.admissions ?? profile.admissions}
-          tier={profile.tier}
           pitch={pitch}
           ad={profile.ad}
           advertorialFile={profile.advertorialFile}
