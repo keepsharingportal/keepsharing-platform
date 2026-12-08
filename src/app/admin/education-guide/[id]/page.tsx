@@ -4,6 +4,7 @@ import { requireAdmin } from '@/lib/admin/auth'
 import { publicUrl } from '@/lib/markets'
 import { OUTREACH_LABEL, TIER_LABEL } from '@/lib/education-guide/constants'
 import { FLAG_LABEL, type ReviewFlag } from '@/lib/education-guide/materials'
+import { FORM_STATUS_LABEL, schoolFormStatus } from '@/lib/education-guide/progress'
 import { DIFF_FIELDS, displayValue, fieldChanged } from '@/lib/education-guide/model'
 import { loadProfileById, updatePath } from '@/lib/education-guide/records'
 import { MaterialsPanel } from './MaterialsPanel'
@@ -19,6 +20,15 @@ export default async function EducationGuideReviewPage({ params }: { params: Pro
   if (ctx.role !== 'super' && ctx.role !== 'admin' && !ctx.allowedMarkets.includes(profile.market)) notFound()
 
   const pending = profile.pending
+  const formStatus = schoolFormStatus({
+    outreach: profile.outreach,
+    openedAt: profile.openedAt,
+    draftSavedAt: profile.draftSavedAt,
+    lastSubmittedAt: profile.lastSubmittedAt,
+    hasPending: Boolean(pending),
+  })
+  const newerDraft = Boolean(profile.draftSavedAt && (!profile.lastSubmittedAt || profile.draftSavedAt > profile.lastSubmittedAt))
+  const contact = profile.contact
   const changes = pending
     ? DIFF_FIELDS.filter(field => fieldChanged(profile.content, pending.payload, field.key))
     : []
@@ -29,8 +39,17 @@ export default async function EducationGuideReviewPage({ params }: { params: Pro
         <Link href="/admin/education-guide" className="text-[11px] font-semibold text-portal-sub hover:underline">Education Guide</Link>
         <h1 className="text-[18px] font-bold text-portal-text">{profile.content.name}</h1>
         <p className="mt-1 text-[12px] text-portal-sub">
-          {profile.content.category} · {OUTREACH_LABEL[profile.outreach]} · {TIER_LABEL[profile.tier]}
+          {profile.content.category} · {FORM_STATUS_LABEL[formStatus]} · {TIER_LABEL[profile.tier]}
           {profile.published ? ' · published' : ' · unpublished'}
+          {profile.outreach === 'link_sent' ? ` · ${OUTREACH_LABEL.link_sent}` : ''}
+        </p>
+        <p className="mt-1 text-[12px] text-portal-sub">
+          Opened {profile.openedAt ? new Date(profile.openedAt).toLocaleString() : '—'}
+          {' · '}Saved {profile.draftSavedAt ? new Date(profile.draftSavedAt).toLocaleString() : '—'}
+          {' · '}Submitted {profile.lastSubmittedAt ? new Date(profile.lastSubmittedAt).toLocaleString() : '—'}
+        </p>
+        <p className="mt-1 text-[12px] text-portal-text">
+          Contact: {[contact.name, contact.title, contact.email, contact.phone].filter(Boolean).join(' · ') || '—'}
         </p>
         {profile.duplicateNote && <p className="mt-2 max-w-2xl text-[12px] text-amber-800">{profile.duplicateNote}</p>}
         {profile.reviewFlags.length > 0 && (
@@ -69,11 +88,19 @@ export default async function EducationGuideReviewPage({ params }: { params: Pro
               {pending.extras.interest.preferredContact ? ` Preferred contact: ${pending.extras.interest.preferredContact}` : ''}
             </p>
           )}
+          {newerDraft && (
+            <p className="rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+              A newer draft was saved {profile.draftSavedAt ? new Date(profile.draftSavedAt).toLocaleString() : ''}. It has not been submitted and it is not published.
+              {pending ? ' The submission below is the last one they sent.' : ''}
+            </p>
+          )}
           {!pending && <p className="rounded-lg border border-portal-border bg-white px-4 py-6 text-sm text-portal-sub">No submission is waiting. The record below is the current listing.</p>}
           {pending && (
             <div className="rounded-lg border border-portal-border bg-white">
               <div className="border-b border-portal-border px-4 py-3 text-[12px] text-portal-sub">
-                Submitted {new Date(pending.submittedAt).toLocaleString()} by {pending.submittedByName} ({pending.submittedByEmail})
+                Submitted {new Date(pending.submittedAt).toLocaleString()} by {pending.submittedByName}
+                {pending.contact.title ? `, ${pending.contact.title}` : ''} ({pending.submittedByEmail}
+                {pending.contact.phone ? ` · ${pending.contact.phone}` : ''})
               </div>
               {changes.length === 0 && <p className="px-4 py-4 text-sm text-portal-sub">The school confirmed the listing with no text changes.</p>}
               <table className="w-full text-left text-[13px]">

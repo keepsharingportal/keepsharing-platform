@@ -4,7 +4,8 @@ import { createAdminClient } from '@/lib/supabase/admin'
 import { publicUrl } from '@/lib/markets'
 import { OUTREACH_LABEL, type OutreachStatus } from '@/lib/education-guide/constants'
 import { FLAG_LABEL, type ReviewFlag } from '@/lib/education-guide/materials'
-import { updatePath } from '@/lib/education-guide/records'
+import { FORM_STATUS_LABEL, schoolFormStatus, type SchoolFormStatus } from '@/lib/education-guide/progress'
+import { missingEducationColumn, updatePath } from '@/lib/education-guide/records'
 import { CopyLinkButton } from './CopyLinkButton'
 
 export const dynamic = 'force-dynamic'
@@ -17,25 +18,47 @@ interface Row {
   duplicate_note: string | null
   update_token: string
   review_flags?: string[] | null
+  opened_at?: string | null
+  draft_saved_at?: string | null
+  last_submitted_at?: string | null
+  contact_name?: string | null
+  contact_title?: string | null
+  contact_email?: string | null
+  contact_phone?: string | null
   public_data: { name?: string; category?: string; city?: string }
   listing: { listing_tier: string | null; is_published: boolean | null } | Array<{ listing_tier: string | null; is_published: boolean | null }> | null
 }
 
-const STATUS_CLASS: Record<OutreachStatus, string> = {
-  not_contacted: 'bg-portal-bg text-portal-sub',
-  link_sent: 'bg-portal-blue-lt text-portal-blue',
-  submitted: 'bg-amber-50 text-amber-800',
+const STATUS_CLASS: Record<SchoolFormStatus, string> = {
+  not_started: 'bg-portal-bg text-portal-sub',
+  opened: 'bg-portal-blue-lt text-portal-blue',
+  draft: 'bg-amber-50 text-amber-800',
+  submitted: 'bg-amber-50 text-amber-900',
   approved: 'bg-portal-green-lt text-portal-green',
+}
+
+const LIST_COLUMNS = 'listing_id, market, outreach_status, duplicate_note, update_token, review_flags, public_data, listing:guide_listings!inner(listing_tier, is_published)'
+const DRAFT_LIST_COLUMNS = 'opened_at, draft_saved_at, last_submitted_at, contact_name, contact_title, contact_email, contact_phone'
+
+function when(value: string | null | undefined): string {
+  if (!value) return '—'
+  return new Date(value).toLocaleString()
 }
 
 export default async function EducationGuideAdminPage() {
   const ctx = await requireAdmin()
   const markets = marketsToQuery(ctx)
   const supabase = createAdminClient()
-  const { data, error } = await supabase
+  const withDraft = await supabase
     .from('education_guide_profiles')
-    .select('listing_id, market, outreach_status, duplicate_note, update_token, review_flags, public_data, listing:guide_listings!inner(listing_tier, is_published)')
+    .select(`${LIST_COLUMNS}, ${DRAFT_LIST_COLUMNS}`)
     .in('market', markets)
+  const draftsReady = !withDraft.error
+  const fallback = withDraft.error && missingEducationColumn(withDraft.error.message)
+    ? await supabase.from('education_guide_profiles').select(LIST_COLUMNS).in('market', markets)
+    : null
+  const data = fallback ? fallback.data : withDraft.data
+  const error = fallback ? fallback.error : (draftsReady ? null : withDraft.error)
 
   return (
     <div className="flex-1 overflow-y-auto bg-portal-bg">
@@ -61,14 +84,22 @@ export default async function EducationGuideAdminPage() {
             <span className="mt-1 block text-xs">{error.message}</span>
           </p>
         )}
+        {fallback && !error && (
+          <p className="mb-4 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-950">
+            Drafts and form contacts need <code>supabase/migrations/240_education_guide_drafts.sql</code>. The list below still works without it.
+          </p>
+        )}
         {!error && (
           <div className="overflow-x-auto rounded-lg border border-portal-border bg-white">
-            <table className="w-full min-w-[720px] text-left text-[13px]">
+            <table className="w-full min-w-[960px] text-left text-[13px]">
               <thead className="border-b border-portal-border text-[11px] uppercase tracking-wide text-portal-sub">
                 <tr>
                   <th className="px-3 py-2 font-semibold">School</th>
                   <th className="px-3 py-2 font-semibold">Section</th>
                   <th className="px-3 py-2 font-semibold">Status</th>
+                  {draftsReady && <th className="px-3 py-2 font-semibold">Last saved</th>}
+                  {draftsReady && <th className="px-3 py-2 font-semibold">Submitted</th>}
+                  {draftsReady && <th className="px-3 py-2 font-semibold">Contact</th>}
                   <th className="px-3 py-2 font-semibold">Tier</th>
                   <th className="px-3 py-2 font-semibold">Link</th>
                 </tr>
@@ -79,6 +110,14 @@ export default async function EducationGuideAdminPage() {
                   .map(row => {
                     const listing = Array.isArray(row.listing) ? row.listing[0] : row.listing
                     const url = publicUrl(updatePath(row.update_token), row.market)
+                    const status = schoolFormStatus({
+                      outreach: row.outreach_status,
+                      openedAt: row.opened_at ?? null,
+                      draftSavedAt: row.draft_saved_at ?? null,
+                      lastSubmittedAt: row.last_submitted_at ?? null,
+                      hasPending: row.outreach_status === 'submitted',
+                    })
+                    const contactBits = [row.contact_name, row.contact_title, row.contact_email, row.contact_phone].filter(Boolean)
                     return (
                       <tr key={row.listing_id} className="border-b border-portal-border last:border-0">
                         <td className="px-3 py-2">
@@ -99,10 +138,28 @@ export default async function EducationGuideAdminPage() {
                         </td>
                         <td className="px-3 py-2 text-portal-sub">{row.public_data?.category}</td>
                         <td className="px-3 py-2">
-                          <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${STATUS_CLASS[row.outreach_status] ?? ''}`}>
-                            {OUTREACH_LABEL[row.outreach_status] ?? row.outreach_status}
-                          </span>
+                          {draftsReady ? (
+                            <>
+                              <span className={`rounded px-1.5 py-0.5 text-[11px] font-semibold ${STATUS_CLASS[status]}`}>
+                                {FORM_STATUS_LABEL[status]}
+                              </span>
+                              {row.outreach_status === 'link_sent' && (status === 'not_started' || status === 'opened') && (
+                                <p className="mt-1 text-[11px] text-portal-sub">Link sent</p>
+                              )}
+                            </>
+                          ) : (
+                            <span className="rounded bg-portal-bg px-1.5 py-0.5 text-[11px] font-semibold text-portal-sub">
+                              {OUTREACH_LABEL[row.outreach_status] ?? row.outreach_status}
+                            </span>
+                          )}
                         </td>
+                        {draftsReady && <td className="px-3 py-2 text-portal-sub">{when(row.draft_saved_at)}</td>}
+                        {draftsReady && <td className="px-3 py-2 text-portal-sub">{when(row.last_submitted_at)}</td>}
+                        {draftsReady && (
+                          <td className="px-3 py-2 text-portal-sub">
+                            {contactBits.length === 0 ? '—' : contactBits.map((bit, index) => <span key={`${index}-${bit}`} className="block">{bit}</span>)}
+                          </td>
+                        )}
                         <td className="px-3 py-2 text-portal-sub">{listing?.listing_tier}</td>
                         <td className="px-3 py-2"><CopyLinkButton url={url} id={row.listing_id} status={row.outreach_status} /></td>
                       </tr>
