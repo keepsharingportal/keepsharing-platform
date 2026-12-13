@@ -4,6 +4,7 @@
 // on success and renders the thank-you view from the same route.
 
 import type { Metadata }       from 'next'
+import { headers }          from 'next/headers'
 import { loadBrandContext } from '@/lib/brand-context'
 import { brandifyCopy, brandifyFields } from '@/lib/brandify'
 import type { ReactNode }      from 'react'
@@ -23,7 +24,25 @@ import {
   communityPhotoUrls,
   isSameCommunityBurst,
 } from '@/lib/submissions/community-row'
+import {
+  FORM_TOKEN_FIELD,
+  HONEYPOT_FIELD,
+  clientIpFromHeaders,
+  communityFormSecret,
+  guardCommunitySubmission,
+  issueCommunityFormToken,
+  observeCommunityBurst,
+  reserveCommunityBurstSlot,
+  screenCommunitySubmission,
+  spamTextsFromSubmission,
+  type CommunityGuardResult,
+} from '@/lib/submissions/community-spam'
+import { communityBurstStore } from '@/lib/submissions/community-spam-store'
 import { GuardedSubmitForm, SubmitPendingButton } from './SubmitControls'
+
+// The render token is minted per request. A cached HTML shell would hand
+// every visitor the same timestamp and the minimum-fill check would lie.
+export const dynamic = 'force-dynamic'
 
 // ── Submission-type → editorial column slug ──────────────────────────────────
 // Each row that maps to a real on-site editorial column gets its brand
@@ -110,9 +129,63 @@ export default async function SubmitTypePage({
   const accentColor  = hasRealBrand ? brand.primary : (TYPE_COLORS[type] ?? '#ef6442')
 
   // ── Server action ──────────────────────────────────────────────────────────
+  // Timestamps below are the request clock. The purity rule treats this
+  // nested function as render because it is declared in the component.
+  // It runs only when the parent submits.
 
+  /* eslint-disable react-hooks/purity */
   async function submitForm(formData: FormData) {
     'use server'
+
+    const submitter_name  = (formData.get('submitter_name')  as string) || ''
+    const submitter_email = (formData.get('submitter_email') as string) || ''
+    const submitter_phone = (formData.get('submitter_phone') as string) || ''
+    const nominee_first_name = (formData.get('nominee_first_name') as string) || ''
+    const nominee_last_name  = (formData.get('nominee_last_name') as string) || ''
+    const nominee_contact_name = (formData.get('nominee_contact_name') as string) || ''
+
+    const textFieldValues: string[] = []
+    for (const field of getSubmissionType(type)!.fields) {
+      if (field.type !== 'text') continue
+      const value = ((formData.get(field.id) as string) || '').trim()
+      if (value) textFieldValues.push(value)
+    }
+
+    const honeypotRaw = formData.get(HONEYPOT_FIELD)
+    const tokenRaw = formData.get(FORM_TOKEN_FIELD)
+    const screen = screenCommunitySubmission({
+      honeypot: typeof honeypotRaw === 'string' ? honeypotRaw : honeypotRaw ? 'x' : '',
+      token: typeof tokenRaw === 'string' ? tokenRaw : '',
+      now: Date.now(),
+      secret: communityFormSecret(),
+      texts: spamTextsFromSubmission({
+        submitterName: submitter_name,
+        submitterEmail: submitter_email,
+        nomineeFirstName: nominee_first_name,
+        nomineeLastName: nominee_last_name,
+        nomineeContactName: nominee_contact_name,
+        textFieldValues,
+      }),
+    })
+
+    // redirect() throws. Anything other than "insert" leaves this function
+    // before a row is written and before the editor email is sent.
+    function stop(guard: CommunityGuardResult): never {
+      if (guard.action === 'insert') {
+        throw new Error('stop() is only for submissions that must not be saved')
+      }
+      if (guard.reason !== 'duplicate') {
+        console.warn('[submit spam] blocked', { type, reason: guard.reason })
+      }
+      if (guard.action === 'error') {
+        redirect(`/submit/${type}?error=${encodeURIComponent(guard.message)}`)
+      }
+      redirect(`/submit/${type}?submitted=true`)
+    }
+
+    if (screen.outcome !== 'allow') {
+      stop(guardCommunitySubmission({ screen, identical: false, burst: 'allow' }))
+    }
 
     // Service-role client. Public form, so we sidestep RLS entirely
     // and rely on field validation in this handler to keep junk out.
@@ -120,10 +193,6 @@ export default async function SubmitTypePage({
     // inserts on tables with restrictive RLS — same failure mode that
     // hit /admin/trending and /admin/community earlier.)
     const supabase = createAdminClient()
-
-    const submitter_name  = (formData.get('submitter_name')  as string) || ''
-    const submitter_email = (formData.get('submitter_email') as string) || ''
-    const submitter_phone = (formData.get('submitter_phone') as string) || ''
 
     // Submitter phone is now ALWAYS required so editorial can reach
     // the nominator if the nominee outreach needs follow-up context.
@@ -145,11 +214,8 @@ export default async function SubmitTypePage({
     // Server-side validation is the real gate — browser `required` is
     // bypassable by anyone POSTing manually.
     const currentConfigForValidate = getSubmissionType(type)!
-    const nominee_first_name = (formData.get('nominee_first_name')   as string) || ''
-    const nominee_last_name  = (formData.get('nominee_last_name')    as string) || ''
-    const nominee_contact_name = (formData.get('nominee_contact_name') as string) || ''
-    const nominee_email      = (formData.get('nominee_email')        as string) || ''
-    const nominee_phone      = (formData.get('nominee_phone')        as string) || ''
+    const nominee_email = (formData.get('nominee_email') as string) || ''
+    const nominee_phone = (formData.get('nominee_phone') as string) || ''
 
     let nominee_name: string | null = null
     let contact_name: string | null = null
@@ -199,6 +265,17 @@ export default async function SubmitTypePage({
         if (field.coreField === 'related_school_name')   related_school_name   = value
         if (field.coreField === 'related_sport')         related_sport         = value
       }
+    }
+
+    // Already at the 10-minute cap: do not upload photos, insert, or email.
+    const burstStore = communityBurstStore(supabase)
+    const burstSubject = {
+      email: submitter_email.trim(),
+      ip: clientIpFromHeaders(await headers()),
+      now: Date.now(),
+    }
+    if (await observeCommunityBurst(burstStore, burstSubject) === 'rate_limited') {
+      stop(guardCommunitySubmission({ screen, identical: false, burst: 'rate_limited' }))
     }
 
     let webImageUrl:   string | null = null
@@ -278,7 +355,14 @@ export default async function SubmitTypePage({
     if (recentErr) {
       console.error('[submit duplicate lookup] failed:', type, recentErr.message)
     } else if (isSameCommunityBurst(recent ?? [], payload, storedPhotoUrls)) {
-      redirect(`/submit/${type}?submitted=true`)
+      stop(guardCommunitySubmission({ screen, identical: true, burst: 'allow' }))
+    }
+
+    // Atomic slot for requests that all observed "under the cap" before
+    // any of them inserted. A duplicate already returned above, so a
+    // double-click does not consume a slot.
+    if (await reserveCommunityBurstSlot(burstStore, { ...burstSubject, now: Date.now() }) === 'rate_limited') {
+      stop(guardCommunitySubmission({ screen, identical: false, burst: 'rate_limited' }))
     }
 
     const { error: insertErr } = await supabase.from('community_submissions').insert({
@@ -288,6 +372,7 @@ export default async function SubmitTypePage({
       submitter_name,
       submitter_email,
       submitter_phone,
+      submitter_ip:          burstSubject.ip,
       // Nominee identity columns. nominee_name = the SUBJECT of the
       // article (kid, mom, teacher, business). nominee_contact_name =
       // who-we-actually-email (parent for guardian; staff for biz).
@@ -343,6 +428,7 @@ export default async function SubmitTypePage({
 
     redirect(`/submit/${type}?submitted=true`)
   }
+  /* eslint-enable react-hooks/purity */
 
   // ── Thank-you state ────────────────────────────────────────────────────────
 
@@ -426,6 +512,10 @@ export default async function SubmitTypePage({
   // ── Form state ─────────────────────────────────────────────────────────────
 
   const inputCls = 'w-full text-sm rounded-xl border border-border bg-card px-4 py-2.5 outline-none transition-colors focus:border-primary/60 focus:ring-2 focus:ring-primary/15'
+  // Minted per request on purpose. A stable token would let a scraped page
+  // skip the minimum fill time for every later submit.
+  // eslint-disable-next-line react-hooks/purity
+  const formToken = issueCommunityFormToken(Date.now(), communityFormSecret())
 
   return (
     <main className="container py-8 space-y-8">
@@ -481,7 +571,28 @@ export default async function SubmitTypePage({
           </div>
         )}
 
-        <GuardedSubmitForm action={submitForm} className="flex flex-col gap-6">
+        <GuardedSubmitForm action={submitForm} className="relative flex flex-col gap-6">
+          {/* Off-screen honeypot. Real parents never see or tab to it.
+              The zero-size clip keeps the offset from widening the page.
+              A bot that fills every input trips it, and the action
+              answers with the normal thank-you page. */}
+          <div className="relative h-0 w-0 overflow-hidden" aria-hidden="true">
+            <div
+              style={{ position: 'absolute', left: '-10000px', top: 'auto', width: '1px', height: '1px', overflow: 'hidden' }}
+            >
+              <label htmlFor={HONEYPOT_FIELD}>Website</label>
+              <input
+                id={HONEYPOT_FIELD}
+                name={HONEYPOT_FIELD}
+                type="text"
+                tabIndex={-1}
+                autoComplete="off"
+                aria-hidden="true"
+                defaultValue=""
+              />
+            </div>
+          </div>
+          <input type="hidden" name={FORM_TOKEN_FIELD} value={formToken} />
 
           <FormCard title={config.nomineeContact === 'required' ? 'About You (the nominator)' : 'About You'}>
             <FormRow label="Your Name" required>
