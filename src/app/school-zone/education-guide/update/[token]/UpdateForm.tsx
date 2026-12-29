@@ -2,6 +2,7 @@
 
 import { useState } from 'react'
 import { EDUCATION_CATEGORY_ORDER, PHOTO_MAX_COUNT } from '@/lib/education-guide/constants'
+import { EDUCATION_FIELD_LIMITS, overLimitError } from '@/lib/education-guide/limits'
 import type { SalesPitch } from '@/lib/education-guide/materials'
 import type { EducationContent, OpenHouse, PrivateContact } from '@/lib/education-guide/model'
 import type { FormContact } from '@/lib/education-guide/progress'
@@ -79,7 +80,46 @@ export function UpdateForm({ token, brandName, contactEmail, initial, admissions
     }
   }
 
+  function lengthError(): string | null {
+    return overLimitError([
+      { label: 'School name', value: content.name, max: EDUCATION_FIELD_LIMITS.name },
+      { label: 'Street address', value: content.address, max: EDUCATION_FIELD_LIMITS.address },
+      { label: 'City', value: content.city, max: EDUCATION_FIELD_LIMITS.city },
+      { label: 'ZIP', value: content.zip, max: EDUCATION_FIELD_LIMITS.zip },
+      { label: 'Phone', value: content.phone, max: EDUCATION_FIELD_LIMITS.phone },
+      { label: 'Website', value: content.websiteDisplay ?? content.website, max: EDUCATION_FIELD_LIMITS.website },
+      { label: 'Public email', value: content.email, max: EDUCATION_FIELD_LIMITS.email },
+      { label: 'Leadership', value: content.leadership, max: EDUCATION_FIELD_LIMITS.leadership },
+      { label: 'Grades served', value: content.grade, max: EDUCATION_FIELD_LIMITS.grade },
+      { label: 'Mission', value: content.mission, max: EDUCATION_FIELD_LIMITS.mission },
+      { label: 'Extracurriculars', value: content.extracurricular, max: EDUCATION_FIELD_LIMITS.extracurricular },
+      { label: 'Description', value: content.description, max: EDUCATION_FIELD_LIMITS.description },
+      { label: 'Other', value: content.other, max: EDUCATION_FIELD_LIMITS.other },
+      { label: 'Tuition range', value: content.tuitionRange, max: EDUCATION_FIELD_LIMITS.tuitionRange },
+      { label: 'Application deadlines', value: content.applicationDeadlines, max: EDUCATION_FIELD_LIMITS.applicationDeadlines },
+      { label: 'Before / after care', value: content.beforeAfterCare, max: EDUCATION_FIELD_LIMITS.beforeAfterCare },
+      { label: 'Transportation', value: content.transportation, max: EDUCATION_FIELD_LIMITS.transportation },
+      { label: 'Average class size', value: content.classSize, max: EDUCATION_FIELD_LIMITS.classSize },
+      { label: 'Student-teacher ratio', value: content.studentTeacherRatio, max: EDUCATION_FIELD_LIMITS.studentTeacherRatio },
+      { label: 'Accreditation', value: content.accreditation, max: EDUCATION_FIELD_LIMITS.accreditation },
+      { label: 'Special-needs and learning support', value: content.learningSupport, max: EDUCATION_FIELD_LIMITS.learningSupport },
+      ...content.openHouses.map(house => ({ label: 'Open house note', value: house.note, max: EDUCATION_FIELD_LIMITS.openHouseNote })),
+      { label: 'Admissions contact name', value: privateContact.name, max: EDUCATION_FIELD_LIMITS.admissionsName },
+      { label: 'Admissions contact email', value: privateContact.email, max: EDUCATION_FIELD_LIMITS.admissionsEmail },
+      { label: 'Admissions contact phone', value: privateContact.phone, max: EDUCATION_FIELD_LIMITS.admissionsPhone },
+      { label: 'Your name', value: person.name, max: EDUCATION_FIELD_LIMITS.contactName },
+      { label: 'Title', value: person.title, max: EDUCATION_FIELD_LIMITS.contactTitle },
+      { label: 'Your email', value: person.email, max: EDUCATION_FIELD_LIMITS.contactEmail },
+      { label: 'Your phone', value: person.phone, max: EDUCATION_FIELD_LIMITS.contactPhone },
+    ])
+  }
+
   async function saveDraft() {
+    const tooLong = lengthError()
+    if (tooLong) {
+      setError(tooLong)
+      return
+    }
     setBusy('save')
     setError(null)
     try {
@@ -101,6 +141,11 @@ export function UpdateForm({ token, brandName, contactEmail, initial, admissions
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault()
+    const tooLong = lengthError()
+    if (tooLong) {
+      setError(tooLong)
+      return
+    }
     setBusy('submit')
     setError(null)
     try {
@@ -173,80 +218,64 @@ export function UpdateForm({ token, brandName, contactEmail, initial, admissions
 
       <fieldset className="space-y-4 rounded-2xl border border-border bg-card p-5">
         <legend className="px-1 text-base font-semibold">The school</legend>
-        <label className={labelCls}>School name
-          <input className={inputCls} required value={content.name} onChange={e => set('name', e.target.value)} />
-        </label>
+        <Field id="edu-name" label="School name" max={EDUCATION_FIELD_LIMITS.name} value={content.name} required
+          onChange={value => set('name', value)} />
         <label className={labelCls}>Section
           <select className={inputCls} value={content.category} onChange={e => set('category', e.target.value)}>
             {sections.map(name => <option key={name} value={name}>{name}</option>)}
           </select>
         </label>
-        <label className={labelCls}>Street address
-          <input className={inputCls} value={content.address ?? ''} onChange={e => set('address', e.target.value || null)} />
-        </label>
+        <Field id="edu-address" label="Street address" max={EDUCATION_FIELD_LIMITS.address} value={content.address ?? ''} multiline
+          onChange={value => set('address', value || null)} />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <label className={labelCls}>City
-            <input className={inputCls} value={content.city ?? ''} onChange={e => set('city', e.target.value || null)} />
-          </label>
-          <label className={labelCls}>ZIP
-            <input className={inputCls} value={content.zip ?? ''} onChange={e => set('zip', e.target.value || null)} />
-          </label>
-          <label className={labelCls}>Phone
-            <input className={inputCls} type="tel" value={content.phone ?? ''} onChange={e => set('phone', e.target.value || null)} />
-          </label>
-          <label className={labelCls}>Website
-            <input className={inputCls} value={content.websiteDisplay ?? ''} placeholder="school.org"
-              onChange={e => {
-                const value = e.target.value || null
-                setContent(prev => ({ ...prev, website: value, websiteDisplay: value }))
-              }} />
-          </label>
-          <label className={labelCls}>Public email
-            <input className={inputCls} type="email" value={content.email ?? ''} placeholder={content.emailNote ?? ''} onChange={e => set('email', e.target.value || null)} />
-          </label>
-          <label className={labelCls}>Leadership
-            <input className={inputCls} value={content.leadership ?? ''} onChange={e => set('leadership', e.target.value || null)} />
-          </label>
+          <Field id="edu-city" label="City" max={EDUCATION_FIELD_LIMITS.city} value={content.city ?? ''}
+            onChange={value => set('city', value || null)} />
+          <Field id="edu-zip" label="ZIP" max={EDUCATION_FIELD_LIMITS.zip} value={content.zip ?? ''}
+            onChange={value => set('zip', value || null)} />
+          <Field id="edu-phone" label="Phone" max={EDUCATION_FIELD_LIMITS.phone} value={content.phone ?? ''} multiline
+            hint="Include every campus number or admissions line."
+            onChange={value => set('phone', value || null)} />
+          <Field id="edu-website" label="Website" max={EDUCATION_FIELD_LIMITS.website} value={content.websiteDisplay ?? ''} placeholder="school.org"
+            onChange={value => {
+              const next = value || null
+              setContent(prev => ({ ...prev, website: next, websiteDisplay: next }))
+            }} />
+          <Field id="edu-email" label="Public email" max={EDUCATION_FIELD_LIMITS.email} value={content.email ?? ''} placeholder={content.emailNote ?? ''}
+            type="email" onChange={value => set('email', value || null)} />
+          <Field id="edu-leadership" label="Leadership" max={EDUCATION_FIELD_LIMITS.leadership} value={content.leadership ?? ''} multiline
+            onChange={value => set('leadership', value || null)} />
         </div>
-        <label className={labelCls}>Grades served
-          <input className={inputCls} value={content.grade ?? ''} onChange={e => set('grade', e.target.value || null)} />
-        </label>
+        <Field id="edu-grade" label="Grades served" max={EDUCATION_FIELD_LIMITS.grade} value={content.grade ?? ''} multiline
+          onChange={value => set('grade', value || null)} />
       </fieldset>
 
       <fieldset className="space-y-4 rounded-2xl border border-border bg-card p-5">
         <legend className="px-1 text-base font-semibold">What families read</legend>
-        <Area label="Mission" value={content.mission} onChange={v => set('mission', v)} />
-        <Area label="Extracurriculars" value={content.extracurricular} onChange={v => set('extracurricular', v)} />
-        <Area label="Description" value={content.description} onChange={v => set('description', v)} />
-        <Area label="Other" value={content.other} onChange={v => set('other', v)} />
+        <Area id="edu-mission" label="Mission" max={EDUCATION_FIELD_LIMITS.mission} value={content.mission} onChange={v => set('mission', v)} />
+        <Area id="edu-extra" label="Extracurriculars" max={EDUCATION_FIELD_LIMITS.extracurricular} value={content.extracurricular} onChange={v => set('extracurricular', v)} />
+        <Area id="edu-description" label="Description" max={EDUCATION_FIELD_LIMITS.description} value={content.description} onChange={v => set('description', v)} />
+        <Area id="edu-other" label="Other" max={EDUCATION_FIELD_LIMITS.other} value={content.other} onChange={v => set('other', v)} />
       </fieldset>
 
       <fieldset className="space-y-4 rounded-2xl border border-border bg-card p-5">
         <legend className="px-1 text-base font-semibold">Admissions details</legend>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <label className={labelCls}>Tuition range
-            <input className={inputCls} value={content.tuitionRange ?? ''} onChange={e => set('tuitionRange', e.target.value || null)} placeholder="$8,000–$14,000" />
-          </label>
-          <label className={labelCls}>Application deadlines
-            <input className={inputCls} value={content.applicationDeadlines ?? ''} onChange={e => set('applicationDeadlines', e.target.value || null)} />
-          </label>
-          <label className={labelCls}>Before / after care
-            <input className={inputCls} value={content.beforeAfterCare ?? ''} onChange={e => set('beforeAfterCare', e.target.value || null)} />
-          </label>
-          <label className={labelCls}>Transportation
-            <input className={inputCls} value={content.transportation ?? ''} onChange={e => set('transportation', e.target.value || null)} />
-          </label>
-          <label className={labelCls}>Average class size
-            <input className={inputCls} value={content.classSize ?? ''} onChange={e => set('classSize', e.target.value || null)} />
-          </label>
-          <label className={labelCls}>Student-teacher ratio
-            <input className={inputCls} value={content.studentTeacherRatio ?? ''} onChange={e => set('studentTeacherRatio', e.target.value || null)} />
-          </label>
+          <Field id="edu-tuition" label="Tuition range" max={EDUCATION_FIELD_LIMITS.tuitionRange} value={content.tuitionRange ?? ''} placeholder="$8,000–$14,000"
+            onChange={value => set('tuitionRange', value || null)} />
+          <Field id="edu-deadlines" label="Application deadlines" max={EDUCATION_FIELD_LIMITS.applicationDeadlines} value={content.applicationDeadlines ?? ''}
+            onChange={value => set('applicationDeadlines', value || null)} />
+          <Field id="edu-care" label="Before / after care" max={EDUCATION_FIELD_LIMITS.beforeAfterCare} value={content.beforeAfterCare ?? ''}
+            onChange={value => set('beforeAfterCare', value || null)} />
+          <Field id="edu-transport" label="Transportation" max={EDUCATION_FIELD_LIMITS.transportation} value={content.transportation ?? ''}
+            onChange={value => set('transportation', value || null)} />
+          <Field id="edu-class-size" label="Average class size" max={EDUCATION_FIELD_LIMITS.classSize} value={content.classSize ?? ''}
+            onChange={value => set('classSize', value || null)} />
+          <Field id="edu-ratio" label="Student-teacher ratio" max={EDUCATION_FIELD_LIMITS.studentTeacherRatio} value={content.studentTeacherRatio ?? ''}
+            onChange={value => set('studentTeacherRatio', value || null)} />
         </div>
-        <label className={labelCls}>Accreditation
-          <input className={inputCls} value={content.accreditation ?? ''} onChange={e => set('accreditation', e.target.value || null)} />
-        </label>
-        <Area label="Special-needs and learning support" value={content.learningSupport} onChange={v => set('learningSupport', v)} />
+        <Field id="edu-accreditation" label="Accreditation" max={EDUCATION_FIELD_LIMITS.accreditation} value={content.accreditation ?? ''}
+          onChange={value => set('accreditation', value || null)} />
+        <Area id="edu-support" label="Special-needs and learning support" max={EDUCATION_FIELD_LIMITS.learningSupport} value={content.learningSupport} onChange={v => set('learningSupport', v)} />
         <label className="flex items-center gap-2 text-sm">
           <input type="checkbox" checked={content.acceptsChooseAct} onChange={e => set('acceptsChooseAct', e.target.checked)} />
           Accepts the Alabama CHOOSE Act
@@ -270,9 +299,8 @@ export function UpdateForm({ token, brandName, contactEmail, initial, admissions
             <label className={labelCls}>End
               <input type="time" className={inputCls} value={house.endTime ?? ''} onChange={e => setHouse(index, { endTime: e.target.value || null })} />
             </label>
-            <label className={labelCls}>Note
-              <input className={inputCls} value={house.note ?? ''} onChange={e => setHouse(index, { note: e.target.value || null })} />
-            </label>
+            <Field id={`edu-house-note-${index}`} label="Note" max={EDUCATION_FIELD_LIMITS.openHouseNote} value={house.note ?? ''}
+              onChange={value => setHouse(index, { note: value || null })} />
             <button type="button" className="text-left text-xs text-muted-foreground underline sm:col-span-4" onClick={() => set('openHouses', content.openHouses.filter((_, i) => i !== index))}>
               Remove this date
             </button>
@@ -319,15 +347,12 @@ export function UpdateForm({ token, brandName, contactEmail, initial, admissions
         <legend className="px-1 text-base font-semibold text-amber-950">Admissions contact — not published</legend>
         <p className="text-xs text-amber-900">The magazine uses this to reach the right person. It is not printed and it is not shown on the website.</p>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-          <label className={labelCls}>Name
-            <input className={inputCls} value={privateContact.name ?? ''} onChange={e => setPrivateContact(p => ({ ...p, name: e.target.value || null }))} />
-          </label>
-          <label className={labelCls}>Email
-            <input className={inputCls} type="email" value={privateContact.email ?? ''} onChange={e => setPrivateContact(p => ({ ...p, email: e.target.value || null }))} />
-          </label>
-          <label className={labelCls}>Phone
-            <input className={inputCls} type="tel" value={privateContact.phone ?? ''} onChange={e => setPrivateContact(p => ({ ...p, phone: e.target.value || null }))} />
-          </label>
+          <Field id="edu-adm-name" label="Name" max={EDUCATION_FIELD_LIMITS.admissionsName} value={privateContact.name ?? ''}
+            onChange={value => setPrivateContact(p => ({ ...p, name: value || null }))} />
+          <Field id="edu-adm-email" label="Email" max={EDUCATION_FIELD_LIMITS.admissionsEmail} value={privateContact.email ?? ''}
+            type="email" onChange={value => setPrivateContact(p => ({ ...p, email: value || null }))} />
+          <Field id="edu-adm-phone" label="Phone" max={EDUCATION_FIELD_LIMITS.admissionsPhone} value={privateContact.phone ?? ''} multiline
+            onChange={value => setPrivateContact(p => ({ ...p, phone: value || null }))} />
         </div>
       </fieldset>
 
@@ -335,18 +360,14 @@ export function UpdateForm({ token, brandName, contactEmail, initial, admissions
         <legend className="px-1 text-base font-semibold">Who is filling this out</legend>
         <p className="text-xs text-muted-foreground">The magazine uses this to reach you. Your name and email are required when you submit. Title and phone are optional. A saved draft can leave them blank.</p>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <label className={labelCls}>Your name
-            <input className={inputCls} required autoComplete="name" value={person.name ?? ''} onChange={e => setPerson(p => ({ ...p, name: e.target.value || null }))} />
-          </label>
-          <label className={labelCls}>Title
-            <input className={inputCls} autoComplete="organization-title" value={person.title ?? ''} onChange={e => setPerson(p => ({ ...p, title: e.target.value || null }))} />
-          </label>
-          <label className={labelCls}>Your email
-            <input className={inputCls} required type="email" autoComplete="email" value={person.email ?? ''} onChange={e => setPerson(p => ({ ...p, email: e.target.value || null }))} />
-          </label>
-          <label className={labelCls}>Your phone
-            <input className={inputCls} type="tel" autoComplete="tel" value={person.phone ?? ''} onChange={e => setPerson(p => ({ ...p, phone: e.target.value || null }))} />
-          </label>
+          <Field id="edu-contact-name" label="Your name" max={EDUCATION_FIELD_LIMITS.contactName} value={person.name ?? ''} required autoComplete="name"
+            onChange={value => setPerson(p => ({ ...p, name: value || null }))} />
+          <Field id="edu-contact-title" label="Title" max={EDUCATION_FIELD_LIMITS.contactTitle} value={person.title ?? ''} autoComplete="organization-title"
+            onChange={value => setPerson(p => ({ ...p, title: value || null }))} />
+          <Field id="edu-contact-email" label="Your email" max={EDUCATION_FIELD_LIMITS.contactEmail} value={person.email ?? ''} required autoComplete="email"
+            type="email" onChange={value => setPerson(p => ({ ...p, email: value || null }))} />
+          <Field id="edu-contact-phone" label="Your phone" max={EDUCATION_FIELD_LIMITS.contactPhone} value={person.phone ?? ''} autoComplete="tel" multiline
+            onChange={value => setPerson(p => ({ ...p, phone: value || null }))} />
         </div>
       </fieldset>
 
@@ -375,10 +396,60 @@ export function UpdateForm({ token, brandName, contactEmail, initial, admissions
   )
 }
 
-function Area({ label, value, onChange }: { label: string; value: string | null; onChange: (value: string | null) => void }) {
+function Field({
+  id, label, value, max, onChange, required, placeholder, hint, multiline, autoComplete, type,
+}: {
+  id: string
+  label: string
+  value: string
+  max: number
+  onChange: (value: string) => void
+  required?: boolean
+  placeholder?: string
+  hint?: string
+  multiline?: boolean
+  autoComplete?: string
+  type?: 'email' | 'text'
+}) {
+  const over = value.length > max
+  const counterId = `${id}-count`
   return (
-    <label className={labelCls}>{label}
-      <textarea className={`${inputCls} min-h-28`} value={value ?? ''} onChange={e => onChange(e.target.value || null)} />
+    <label className={labelCls} htmlFor={id}>{label}
+      {multiline ? (
+        <textarea id={id} className={`${inputCls} min-h-32`} required={required} placeholder={placeholder}
+          autoComplete={autoComplete} aria-describedby={counterId} aria-invalid={over || undefined}
+          value={value} onChange={e => onChange(e.target.value)} />
+      ) : (
+        <input id={id} className={inputCls} required={required} placeholder={placeholder} type={type ?? 'text'}
+          autoComplete={autoComplete} aria-describedby={counterId} aria-invalid={over || undefined}
+          value={value} onChange={e => onChange(e.target.value)} />
+      )}
+      {hint && <span className="mt-1 block text-xs font-normal text-muted-foreground">{hint}</span>}
+      <CharCount id={counterId} length={value.length} max={max} />
     </label>
+  )
+}
+
+function Area({ id, label, max, value, onChange }: { id: string; label: string; max: number; value: string | null; onChange: (value: string | null) => void }) {
+  const text = value ?? ''
+  const over = text.length > max
+  const counterId = `${id}-count`
+  return (
+    <label className={labelCls} htmlFor={id}>{label}
+      <textarea id={id} className={`${inputCls} min-h-28`} aria-describedby={counterId} aria-invalid={over || undefined}
+        value={text} onChange={e => onChange(e.target.value || null)} />
+      <CharCount id={counterId} length={text.length} max={max} />
+    </label>
+  )
+}
+
+function CharCount({ id, length, max }: { id: string; length: number; max: number }) {
+  const over = length > max
+  return (
+    <span id={id} className={`mt-1 block text-xs font-normal ${over ? 'text-red-700' : 'text-muted-foreground'}`}>
+      {over
+        ? `${length} / ${max} characters. Shorten this answer before saving.`
+        : `${length} / ${max} characters`}
+    </span>
   )
 }

@@ -1,5 +1,6 @@
 import type { EducationTier } from './constants'
 import { EDUCATION_GUIDE_TYPE, EDUCATION_GUIDE_YEAR, EDUCATION_TIERS } from './constants'
+import { EDUCATION_FIELD_LIMITS, tooLongMessage } from './limits'
 import { parseEmail, websiteDisplay, websiteHref } from './text'
 
 export interface OpenHouse {
@@ -148,11 +149,16 @@ export function blankContent(partial: Partial<EducationContent> & { name: string
   }
 }
 
-function str(value: unknown, max: number): string | null {
+function str(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const v = value.replace(/\r\n/g, '\n').trim()
   if (!v) return null
-  return v.slice(0, max)
+  return v
+}
+
+function overLimit(label: string, value: string | null, max: number): string | undefined {
+  if (value && value.length > max) return tooLongMessage(label, value.length, max)
+  return undefined
 }
 
 function bool(value: unknown): boolean {
@@ -165,13 +171,13 @@ function openHouses(value: unknown): OpenHouse[] {
   for (const row of value.slice(0, 12)) {
     if (!row || typeof row !== 'object') continue
     const r = row as Record<string, unknown>
-    const date = str(r.date, 10)
+    const date = str(r.date)
     if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue
     out.push({
       date,
-      startTime: str(r.startTime, 8),
-      endTime:   str(r.endTime, 8),
-      note:      str(r.note, 300),
+      startTime: str(r.startTime),
+      endTime:   str(r.endTime),
+      note:      str(r.note),
     })
   }
   return out
@@ -188,56 +194,106 @@ export function contentFromSubmission(
 ): { content: EducationContent; error?: string } {
   if (!raw || typeof raw !== 'object') return { content: current, error: 'Missing listing' }
   const body = raw as Record<string, unknown>
-  const name = str(body.name, 200)
-  const category = str(body.category, 80)
+  const name = str(body.name)
+  const category = str(body.category)
   if (!name) return { content: current, error: 'School name is required' }
   if (!category) return { content: current, error: 'Section is required' }
 
   const photos = Array.isArray(body.photoUrls)
     ? body.photoUrls.filter((u): u is string => typeof u === 'string').slice(0, 4)
     : []
-  const logo = str(body.logoUrl, 500)
+  const logo = str(body.logoUrl)
   for (const url of [logo, ...photos]) {
     if (url && !allowedImageUrls.has(url)) {
       return { content: current, error: 'A photo link was not one this form uploaded' }
     }
   }
 
-  const websiteRaw = str(body.website, 300)
-  const email = parseEmail(str(body.email, 200) ?? '')
+  const websiteRaw = str(body.website) ?? str(body.websiteDisplay)
+  const emailRaw = str(body.email)
+  const address = str(body.address)
+  const city = str(body.city)
+  const state = str(body.state) ?? current.state
+  const zip = str(body.zip)
+  const phone = str(body.phone)
+  const leadership = str(body.leadership)
+  const grade = str(body.grade)
+  const mission = str(body.mission)
+  const extracurricular = str(body.extracurricular)
+  const description = str(body.description)
+  const other = str(body.other)
+  const tuitionRange = str(body.tuitionRange)
+  const applicationDeadlines = str(body.applicationDeadlines)
+  const beforeAfterCare = str(body.beforeAfterCare)
+  const transportation = str(body.transportation)
+  const classSize = str(body.classSize)
+  const studentTeacherRatio = str(body.studentTeacherRatio)
+  const accreditation = str(body.accreditation)
+  const learningSupport = str(body.learningSupport)
+  const houses = openHouses(body.openHouses)
+
+  const lengthError =
+    overLimit('School name', name, EDUCATION_FIELD_LIMITS.name)
+    ?? overLimit('Section', category, EDUCATION_FIELD_LIMITS.category)
+    ?? overLimit('Street address', address, EDUCATION_FIELD_LIMITS.address)
+    ?? overLimit('City', city, EDUCATION_FIELD_LIMITS.city)
+    ?? overLimit('State', state, EDUCATION_FIELD_LIMITS.state)
+    ?? overLimit('ZIP', zip, EDUCATION_FIELD_LIMITS.zip)
+    ?? overLimit('Phone', phone, EDUCATION_FIELD_LIMITS.phone)
+    ?? overLimit('Website', websiteRaw, EDUCATION_FIELD_LIMITS.website)
+    ?? overLimit('Public email', emailRaw, EDUCATION_FIELD_LIMITS.email)
+    ?? overLimit('Leadership', leadership, EDUCATION_FIELD_LIMITS.leadership)
+    ?? overLimit('Grades served', grade, EDUCATION_FIELD_LIMITS.grade)
+    ?? overLimit('Mission', mission, EDUCATION_FIELD_LIMITS.mission)
+    ?? overLimit('Extracurriculars', extracurricular, EDUCATION_FIELD_LIMITS.extracurricular)
+    ?? overLimit('Description', description, EDUCATION_FIELD_LIMITS.description)
+    ?? overLimit('Other', other, EDUCATION_FIELD_LIMITS.other)
+    ?? overLimit('Tuition range', tuitionRange, EDUCATION_FIELD_LIMITS.tuitionRange)
+    ?? overLimit('Application deadlines', applicationDeadlines, EDUCATION_FIELD_LIMITS.applicationDeadlines)
+    ?? overLimit('Before / after care', beforeAfterCare, EDUCATION_FIELD_LIMITS.beforeAfterCare)
+    ?? overLimit('Transportation', transportation, EDUCATION_FIELD_LIMITS.transportation)
+    ?? overLimit('Average class size', classSize, EDUCATION_FIELD_LIMITS.classSize)
+    ?? overLimit('Student-teacher ratio', studentTeacherRatio, EDUCATION_FIELD_LIMITS.studentTeacherRatio)
+    ?? overLimit('Accreditation', accreditation, EDUCATION_FIELD_LIMITS.accreditation)
+    ?? overLimit('Special-needs and learning support', learningSupport, EDUCATION_FIELD_LIMITS.learningSupport)
+    ?? overLimit('Logo', logo, EDUCATION_FIELD_LIMITS.logoUrl)
+    ?? houses.map(house => overLimit('Open house note', house.note, EDUCATION_FIELD_LIMITS.openHouseNote)).find(Boolean)
+  if (lengthError) return { content: current, error: lengthError }
+
+  const email = parseEmail(emailRaw ?? '')
   return {
     content: blankContent({
       name,
       category,
-      address: str(body.address, 300),
-      city: str(body.city, 80),
-      state: str(body.state, 40) ?? current.state,
-      zip: str(body.zip, 12),
-      phone: str(body.phone, 40),
+      address,
+      city,
+      state,
+      zip,
+      phone,
       website: websiteHref(websiteRaw),
       websiteDisplay: websiteDisplay(websiteRaw),
       email: email.email,
       // An empty email keeps "Link on website" rather than erasing it.
       emailNote: email.email ? null : (email.emailNote ?? current.emailNote),
-      leadership: str(body.leadership, 300),
-      grade: str(body.grade, 300),
-      mission: str(body.mission, 4000),
-      extracurricular: str(body.extracurricular, 4000),
-      description: str(body.description, 8000),
-      other: str(body.other, 4000),
-      tuitionRange: str(body.tuitionRange, 200),
-      applicationDeadlines: str(body.applicationDeadlines, 500),
+      leadership,
+      grade,
+      mission,
+      extracurricular,
+      description,
+      other,
+      tuitionRange,
+      applicationDeadlines,
       acceptsChooseAct: bool(body.acceptsChooseAct),
       acceptsAaa: bool(body.acceptsAaa),
-      beforeAfterCare: str(body.beforeAfterCare, 300),
-      transportation: str(body.transportation, 300),
-      classSize: str(body.classSize, 80),
-      studentTeacherRatio: str(body.studentTeacherRatio, 80),
-      accreditation: str(body.accreditation, 500),
-      learningSupport: str(body.learningSupport, 2000),
+      beforeAfterCare,
+      transportation,
+      classSize,
+      studentTeacherRatio,
+      accreditation,
+      learningSupport,
       logoUrl: logo,
       photoUrls: photos,
-      openHouses: openHouses(body.openHouses),
+      openHouses: houses,
       // Schools do not edit the advertorial link. Staff sets it with the tier.
       advertorialUrl: current.advertorialUrl,
     }),

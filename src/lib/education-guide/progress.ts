@@ -2,6 +2,7 @@
 // submission and it does not publish. Pure functions so the rules can be
 // tested without a database.
 
+import { EDUCATION_FIELD_LIMITS, overLimitError } from './limits'
 import { extrasFromPayload, type SubmissionExtras } from './materials'
 import { contentFromStored, contentFromSubmission, type EducationContent, type PrivateContact } from './model'
 
@@ -59,20 +60,20 @@ export function chooseEditSource(input: {
   return 'published'
 }
 
-function clip(value: unknown, max: number): string | null {
+function clip(value: unknown): string | null {
   if (typeof value !== 'string') return null
   const trimmed = value.trim()
-  return trimmed ? trimmed.slice(0, max) : null
+  return trimmed ? trimmed : null
 }
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 export function parseFormContact(raw: unknown, mode: 'draft' | 'submit'): { contact: FormContact } | { error: string } {
   const o = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
-  const name = clip(o.name, 120)
-  const title = clip(o.title, 120)
-  const email = clip(o.email, 200)?.toLowerCase() ?? null
-  const phone = clip(o.phone, 40)
+  const name = clip(o.name)
+  const title = clip(o.title)
+  const email = clip(o.email)?.toLowerCase() ?? null
+  const phone = clip(o.phone)
   if (mode === 'submit') {
     if (!name || name.length < 2 || !email || !EMAIL.test(email)) {
       return { error: 'Add your name and a real email so we know who sent this.' }
@@ -83,7 +84,19 @@ export function parseFormContact(raw: unknown, mode: 'draft' | 'submit'): { cont
 
 function parseAdmissions(raw: unknown): PrivateContact {
   const o = raw && typeof raw === 'object' ? raw as Record<string, unknown> : {}
-  return { name: clip(o.name, 120), email: clip(o.email, 200), phone: clip(o.phone, 40) }
+  return { name: clip(o.name), email: clip(o.email), phone: clip(o.phone) }
+}
+
+function contactLimitError(contact: FormContact, admissions: PrivateContact): string | null {
+  return overLimitError([
+    { label: 'Your name', value: contact.name, max: EDUCATION_FIELD_LIMITS.contactName },
+    { label: 'Title', value: contact.title, max: EDUCATION_FIELD_LIMITS.contactTitle },
+    { label: 'Your email', value: contact.email, max: EDUCATION_FIELD_LIMITS.contactEmail },
+    { label: 'Your phone', value: contact.phone, max: EDUCATION_FIELD_LIMITS.contactPhone },
+    { label: 'Admissions contact name', value: admissions.name, max: EDUCATION_FIELD_LIMITS.admissionsName },
+    { label: 'Admissions contact email', value: admissions.email, max: EDUCATION_FIELD_LIMITS.admissionsEmail },
+    { label: 'Admissions contact phone', value: admissions.phone, max: EDUCATION_FIELD_LIMITS.admissionsPhone },
+  ])
 }
 
 export interface SchoolUpdate {
@@ -120,10 +133,13 @@ export function readSchoolUpdate(
   if (parsed.error) return { error: parsed.error }
   const contact = parseFormContact(o.contact, mode)
   if ('error' in contact) return contact
+  const admissions = parseAdmissions(o.admissions)
+  const lengthError = contactLimitError(contact.contact, admissions)
+  if (lengthError) return { error: lengthError }
   return {
     update: {
       content: parsed.content,
-      admissions: parseAdmissions(o.admissions),
+      admissions,
       contact: contact.contact,
       extras: extrasFromPayload(o, replacementPrefix),
     },
